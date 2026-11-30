@@ -179,7 +179,7 @@ document.addEventListener("DOMContentLoaded", () => {
     set("aud", "أصحاب المتاجر والمشاريع الصغيرة في الجزائر");
     set("offer", [o.text, f.bPhone ? "واتساب " + f.bPhone : ""].filter(Boolean).join(" — "));
     set("type", "service"); set("lang", "darija"); set("tone", "energetic"); set("people", "with people"); set("ratio", "9:16"); set("dur", "20");
-    toggleUsed(); saveDraft(); show(false); msg("تم تجهيز نموذج إعلان خدمتك. راجعه ثم اضغط «أنشئ السيناريو والبرومبتات».");
+    toggleUsed(); saveDraft(); $("#secForm").hidden = false; show(false); msg("تم تجهيز نموذج إعلان خدمتك. راجعه ثم اضغط «أنشئ السيناريو والبرومبتات».");
   };
 
   const W = { all: () => DB.tx("readonly", s => s.getAll(), "w"), put: v => DB.tx("readwrite", s => s.put(v), "w"), del: id => DB.tx("readwrite", s => s.delete(id), "w") };

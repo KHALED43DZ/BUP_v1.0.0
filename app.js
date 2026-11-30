@@ -1,4 +1,4 @@
-const VERSION = "1.10.0";
+const VERSION = "2.0.0";
 const API = "https://generativelanguage.googleapis.com/v1beta/";
 const $ = s => document.querySelector(s);
 const S = {
@@ -442,7 +442,8 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#wmText").value = S.get("wmText", "نموذج للمعاينة"); $("#wmBrand").value = S.get("wmBrand", ""); $("#wmOp").value = S.get("wmOp", "0.75"); $("#wm2").value = S.get("wm2", "no");
   initModels(); renderProjects(); navigator.storage?.persist?.();
   $("#portType").innerHTML = [...$("#type").options].map(o => `<option>${o.textContent}</option>`).join("") + "<option>أخرى</option>";
-  $("#btnNew").onclick = newProject; $("#type").onchange = toggleUsed; $("#mode").onchange = toggleUsed; $("#btnDef").onclick = detectDefects; restoreDraft(); toggleUsed();
+  $("#btnNew").onclick = () => { newProject(); if (window.openWizard) window.openWizard(); };
+  $("#btnForm").onclick = () => { const s = $("#secForm"); s.hidden = !s.hidden; if (!s.hidden) s.scrollIntoView({ behavior: "smooth" }); }; $("#type").onchange = toggleUsed; $("#mode").onchange = toggleUsed; $("#btnDef").onclick = detectDefects; restoreDraft(); toggleUsed();
   $("#viewMain").addEventListener("input", saveDraft); $("#viewMain").addEventListener("change", saveDraft);
   { const cid = S.get("curId", ""); if (cid) openProject(cid, true).catch(() => { }); }
   $("#img").onchange = e => addImages(e.target.files);

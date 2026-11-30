@@ -20,9 +20,10 @@
 <div id="status" role="status" hidden></div>
 <main id="viewMain">
 <section>
-  <div class="row"><button id="btnNew" class="main">إعلان جديد</button><button id="btnAds">إعلاناتي</button></div>
+  <div class="row"><button id="btnNew" class="main">إعلان جديد</button><button id="btnAds">إعلاناتي</button><button id="btnForm">✏️ تعديل التفاصيل</button></div>
+  <p class="mut" style="margin-top:10px">اضغط «إعلان جديد» وسنرشدك خطوة بخطوة، ويتعرف Gemini على منتجك من الصورة.</p>
 </section>
-<section>
+<section id="secForm" hidden>
   <h2>1. المنتج</h2>
   <label>اسم المنتج أو الخدمة<input id="name"></label>
   <label>وصف قصير ومميزاته<textarea id="desc" rows="3"></textarea></label>
@@ -191,8 +192,12 @@
   <p class="mut">المفاتيح تُحفظ في متصفحك فقط. عند تجاوز الحصة ينتقل التطبيق للمفتاح التالي تلقائياً.</p>
   <div class="row"><button id="btnSave" class="main">حفظ وإغلاق</button></div>
 </dialog>
+<div id="wz"><div class="wzh"><button id="wzx" class="icon" aria-label="إغلاق">✕</button><div class="wzt"><b>إعلان جديد</b><span id="wzStep" class="mut"></span></div></div><div class="wzp"><i id="wzBar"></i></div>
+<div id="wzBody"></div><p id="wzMsg" class="mut"></p><div class="wzf"><button id="wzBack">السابق</button><button id="wzNext" class="main">التالي</button></div></div>
+<input type="file" id="wzCam" accept="image/*" capture="environment" hidden><input type="file" id="wzUp" accept="image/*" multiple hidden>
 <script src="app.js"></script>
 <script src="biz.js"></script>
 <script src="landing.js"></script>
+<script src="wizard.js"></script>
 </body>
 </html>
