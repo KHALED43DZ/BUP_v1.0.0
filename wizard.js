@@ -13,15 +13,17 @@ document.addEventListener("DOMContentLoaded", () => {
     disc: [["", "بدون"], ["10", "10%"], ["20", "20%"], ["30", "30%"]]
   };
   OPT.drel = [...$("#drel").options].map(o => [o.value, o.textContent]);
+  OPT.aud = [["women", "👩 نساء"], ["men", "👨 رجال"], ["youth", "🧑 شباب"], ["teens", "🎒 مراهقون"], ["kids", "🧒 أطفال"], ["moms", "🤱 أمهات"], ["families", "👨‍👩‍👧 عائلات"], ["students", "🎓 طلبة"], ["pros", "💼 موظفون ومهنيون"], ["business", "🏪 أصحاب المشاريع"], ["all", "🌍 الجميع"]];
+  const AUDTXT = { women: "النساء", men: "الرجال", youth: "الشباب", teens: "المراهقون", kids: "الأطفال", moms: "الأمهات", families: "العائلات", students: "الطلبة", pros: "الموظفون والمهنيون", business: "أصحاب المشاريع والمحلات", all: "عامة الجمهور" };
   const EXTRAS = ["توصيل لكل الولايات", "الدفع عند الاستلام", "توصيل مجاني", "كمية محدودة"];
   const PREF_IDS = ["lang", "tone", "style", "people", "mode", "ratio", "dur"];
-  let pg = 0, pages = [], ai = null, aiSet = new Set(), probs = [], probSel = new Set(), extras = new Set(), disc = "", price = "", skipPhotos = false, analyzed = false;
+  let pg = 0, pages = [], ai = null, aiSet = new Set(), probs = [], probSel = new Set(), extras = new Set(), disc = "", price = "", skipPhotos = false, analyzed = false, audSel = new Set(), audExtra = "";
 
   const val = id => $("#" + id).value;
   const setv = (id, v) => { $("#" + id).value = v; saveDraft(); toggleUsed(); };
   const lab = (f, v) => { const o = (OPT[f] || []).find(x => x[0] === v); return o ? o[1] : v; };
   const wzMsg = (t, err) => { const m = $("#wzMsg"); m.textContent = t || ""; m.style.color = err ? "var(--r)" : ""; };
-  const buildPages = () => ["photos", ...(ai ? ["ai"] : []), "type", "product", "problems", "style", "look", ...(val("mode") === "dialogue" ? ["rel"] : []), ...(val("type") === "used" ? ["used"] : []), "format", "offer", "summary"];
+  const buildPages = () => ["photos", ...(ai ? ["ai"] : []), "type", "product", "audience", "problems", "style", "look", ...(val("mode") === "dialogue" ? ["rel"] : []), ...(val("type") === "used" ? ["used"] : []), "format", "offer", "summary"];
   const grp = (field, title, opts, cls) => `<div class="grp">${title}${aiSet.has(field) ? '<span class="ai">✨ اقتراح Gemini</span>' : ""}</div><div class="opts ${cls || ""}">${opts.map(o => `<button class="opt${val(field) === o[0] ? " on" : ""}" data-set="${field}|${esc(o[0])}">${o[1]}</button>`).join("")}</div>`;
   const thumbs = () => imgs.length ? `<div class="wzth">${imgs.map((x, i) => `<figure><img src="${x.t}" alt=""><b>#${i + 1}</b><button data-wrm="${i}" aria-label="حذف">✕</button></figure>`).join("")}</div>` : "";
 
@@ -38,6 +40,9 @@ document.addEventListener("DOMContentLoaded", () => {
     product: () => `<h3>المنتج</h3><p class="sub">${aiSet.has("name") ? '<span class="ai">✨ اقتراح Gemini</span> ' : ""}عدّل الاسم والوصف إن أردت.</p>
       <label>اسم المنتج أو الخدمة<input data-in="name" value="${esc(val("name"))}"></label>
       <label>وصف قصير (اختياري)<textarea data-in="desc" rows="4">${esc(val("desc"))}</textarea></label>`,
+    audience: () => `<h3>لمن الإعلان؟</h3><p class="sub">اختر الفئة المستهدفة، ويمكن اختيار أكثر من فئة.</p>${aiSet.has("aud") ? '<div class="grp" style="margin-top:0"><span class="ai">✨ اقتراح Gemini</span></div>' : ""}
+      <div class="opts">${OPT.aud.map(o => `<button class="opt${audSel.has(o[0]) ? " on" : ""}" data-aud="${o[0]}">${o[1]}</button>`).join("")}</div>
+      <label>فئة أخرى (اختياري)<input data-in="audExtra" value="${esc(audExtra)}" placeholder="مثال: أصحاب السيارات"></label>`,
     problems: () => `<h3>ما المشكلة التي يحلها المنتج؟</h3><p class="sub">اختر واحدة أو أكثر ليبدأ الإعلان بها (اختياري).${aiSet.has("problems") ? ' <span class="ai">✨ اقتراحات Gemini</span>' : ""}</p>
       <div class="opts one">${probs.map((p, i) => `<button class="opt${probSel.has(i) ? " on" : ""}" data-tog="${i}">${esc(p)}</button>`).join("")}</div>
       <div class="addrow"><input id="wzProbIn" placeholder="أضف مشكلة أخرى"><button data-act="addprob">+ إضافة</button></div>`,
@@ -52,10 +57,11 @@ document.addEventListener("DOMContentLoaded", () => {
       <div class="grp">أبرز في الإعلان</div><div class="opts">${EXTRAS.map(x => `<button class="opt${extras.has(x) ? " on" : ""}" data-ext="${esc(x)}">${x}</button>`).join("")}</div>
       <label>سعر المنتج بالدينار<input type="number" inputmode="numeric" data-in="price" value="${esc(price)}"></label>`,
     summary: () => {
-      const rows = [["الصور", imgs.length ? imgs.length + " صورة" : "بدون", "photos"], ["النوع", lab("type", val("type")), "type"], ["الاسم", val("name") || "—", "product"], ["المشاكل", probSel.size ? probSel.size + " محددة" : "بدون", "problems"], ["اللغة", lab("lang", val("lang")), "style"], ["النبرة", lab("tone", val("tone")), "style"], ["العرض", lab("mode", val("mode")), "look"], ["الأسلوب", lab("style", val("style")), "look"], ["الأشخاص", lab("people", val("people")), "look"], ["المدة", val("dur") + " ثانية", "format"], ["الصيغة", val("ratio"), "format"], ["العرض الترويجي", offerText() || "بدون", "offer"]];
+      const rows = [["الصور", imgs.length ? imgs.length + " صورة" : "بدون", "photos"], ["النوع", lab("type", val("type")), "type"], ["الاسم", val("name") || "—", "product"], ["الفئة المستهدفة", audText() || "—", "audience"], ["المشاكل", probSel.size ? probSel.size + " محددة" : "بدون", "problems"], ["اللغة", lab("lang", val("lang")), "style"], ["النبرة", lab("tone", val("tone")), "style"], ["العرض", lab("mode", val("mode")), "look"], ["الأسلوب", lab("style", val("style")), "look"], ["الأشخاص", lab("people", val("people")), "look"], ["المدة", val("dur") + " ثانية", "format"], ["الصيغة", val("ratio"), "format"], ["العرض الترويجي", offerText() || "بدون", "offer"]];
       return `<h3>الملخص</h3><p class="sub">اضغط أي سطر لتعديله، ثم ولّد الإعلان.</p>${rows.map(r => `<div class="sumr" data-jump="${r[2]}"><span>${r[0]}</span><span>${esc(r[1])}</span></div>`).join("")}`;
     }
   };
+  const audText = () => { const l = [...audSel].filter(k => AUDTXT[k]).map(k => AUDTXT[k]); if (audExtra.trim()) l.push(audExtra.trim()); return l.join("، "); };
   const offerText = () => [price ? "السعر " + price + " دج" : "", disc ? "تخفيض " + disc + "%" : "", ...extras].filter(Boolean).join(" — ");
 
   function render() {
@@ -72,7 +78,7 @@ Look ONLY at what is visible. Never invent brand names, specifications, prices o
 {"name":string (short product name in Arabic, max 6 words),
 "type":one of ["physical product","used","restaurant / food","service","mobile app","real estate","fashion / clothing","beauty / cosmetics"] (use "used" only when the item clearly shows wear, scratches or signs of previous use),
 "desc":string (one or two Arabic sentences describing only what is visible),
-"audience":string (short Arabic phrase for the likely audience),
+"audience_ids":[1 to 3 ids of the likely target audience, chosen from ["women","men","youth","teens","kids","moms","families","students","pros","business","all"]],
 "problems":[3 to 5 strings in Arabic, each written as "problem → how this kind of product solves it", plausible for this product type, with no medical or miraculous claims],
 "tone":one of ["energetic","luxury","funny","emotional","urgent limited offer"],
 "style":one of ["cinematic commercial","UGC handheld authentic","minimal clean studio","vibrant colorful"],
@@ -86,7 +92,9 @@ Look ONLY at what is visible. Never invent brand names, specifications, prices o
     if (d.type && inSet("type", d.type)) put("type", d.type, "type");
     if (d.name) put("name", String(d.name).slice(0, 60), "name");
     if (d.desc) put("desc", String(d.desc).slice(0, 400), "desc");
-    if (d.audience) put("aud", String(d.audience).slice(0, 80));
+    const ids = Array.isArray(d.audience_ids) ? d.audience_ids.filter(k => AUDTXT[k]).slice(0, 3) : [];
+    if (ids.length) { audSel = new Set(ids); aiSet.add("aud"); } else if (d.audience) { audExtra = String(d.audience).slice(0, 80); aiSet.add("aud"); }
+    setv("aud", audText());
     if (d.tone && inSet("tone", d.tone)) put("tone", d.tone, "tone");
     if (d.style && inSet("style", d.style)) put("style", d.style, "style");
     if (d.people && inSet("people", d.people)) put("people", d.people, "people");
@@ -134,20 +142,21 @@ Look ONLY at what is visible. Never invent brand names, specifications, prices o
       const old = await DB.get(window.__draftId).catch(() => null);
       await DB.put({ id: window.__draftId, draft: true, name: val("name").trim() || "مسودة بدون اسم", created: (old && old.created) || Date.now(), updated: Date.now(),
         form: Object.fromEntries(FIELDS.map(k => [k, val(k)])), thumbs: imgs.map(x => x.t.split(",")[1]), photos: imgs.map(x => x.p), images: [], shots: [],
-        wz: { probs, sel: [...probSel], extras: [...extras], disc, price } });
+        wz: { probs, sel: [...probSel], extras: [...extras], disc, price, aud: [...audSel], audExtra } });
       renderProjects();
     } catch (e) { }
   }
   async function generateNow() {
     if (!val("name").trim()) { pg = pages.indexOf("product"); render(); return wzMsg("اكتب اسم المنتج أولاً.", true); }
     setv("prob", [...probSel].map(i => probs[i]).join("\n"));
+    if (audSel.size || audExtra.trim()) setv("aud", audText());
     setv("offer", offerText()); if (val("type") === "used") setv("uprice", price ? price + " دج" : "");
     S.set("wzPrefs", Object.fromEntries(PREF_IDS.map(k => [k, val(k)])));
     await snap(); closeWz(); $("#btnGen").click();
   }
   function closeWz() { $("#wz").classList.remove("on"); }
   window.openWizard = () => {
-    ai = null; aiSet = new Set(); probs = []; probSel = new Set(); extras = new Set(); disc = ""; price = ""; skipPhotos = false; analyzed = false; window.__draftId = null; wzMsg("");
+    ai = null; aiSet = new Set(); probs = []; probSel = new Set(); extras = new Set(); disc = ""; price = ""; skipPhotos = false; analyzed = false; audSel = new Set(); audExtra = ""; window.__draftId = null; wzMsg("");
     const p = S.get("wzPrefs", null); if (p) PREF_IDS.forEach(k => { if (p[k] !== undefined) $("#" + k).value = p[k]; });
     saveDraft(); toggleUsed(); pages = buildPages(); pg = 0; $("#wz").classList.add("on"); render();
   };
@@ -158,7 +167,7 @@ Look ONLY at what is visible. Never invent brand names, specifications, prices o
     imgs.length = 0;
     (p.photos || []).forEach((b, i) => { const bin = atob(b), u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); imgs.push({ f: new File([u], "photo-" + (i + 1) + ".jpg", { type: "image/jpeg", lastModified: i }), t: "data:image/jpeg;base64," + ((p.thumbs || [])[i] || b), p: b }); });
     renderGallery(imgs.map(x => x.t), [], true);
-    const z = p.wz || {}; probs = z.probs || []; probSel = new Set(z.sel || []); extras = new Set(z.extras || []); disc = z.disc || ""; price = z.price || "";
+    const z = p.wz || {}; probs = z.probs || []; probSel = new Set(z.sel || []); extras = new Set(z.extras || []); disc = z.disc || ""; price = z.price || ""; audSel = new Set(z.aud || []); audExtra = z.audExtra || "";
     ai = null; aiSet = new Set(); analyzed = true; skipPhotos = !imgs.length; window.__draftId = p.id;
     saveDraft(); toggleUsed(); pages = buildPages(); pg = pages.indexOf("summary"); wzMsg("تمت استعادة المسودة، راجع الملخص ثم ولّد الإعلان."); $("#wz").classList.add("on"); render();
   };
@@ -171,7 +180,7 @@ Look ONLY at what is visible. Never invent brand names, specifications, prices o
   $("#wzCam").onchange = $("#wzUp").onchange = async e => { const n = imgs.length; await addImages(e.target.files); e.target.value = ""; if (imgs.length === n) wzMsg("تعذرت إضافة الصورة.", true); ai = null; analyzed = false; pages = buildPages(); render(); };
   $("#wzBody").addEventListener("input", e => {
     const k = e.target.dataset.in; if (!k) return;
-    if (k === "price") price = e.target.value; else { $("#" + k).value = e.target.value; saveDraft(); aiSet.delete(k); }
+    if (k === "price") price = e.target.value; else if (k === "audExtra") { audExtra = e.target.value; aiSet.delete("aud"); setv("aud", audText()); } else { $("#" + k).value = e.target.value; saveDraft(); aiSet.delete(k); }
   });
   $("#wzBody").addEventListener("click", async e => {
     const t = e.target.closest("button, a, .sumr"); if (!t) return; const d = t.dataset;
@@ -181,6 +190,7 @@ Look ONLY at what is visible. Never invent brand names, specifications, prices o
     if (d.ext) { extras.has(d.ext) ? extras.delete(d.ext) : extras.add(d.ext); return render(); }
     if (d.wrm != null) { imgs.splice(+d.wrm, 1); renderGallery(imgs.map(x => x.t), [], true); ai = null; pages = buildPages(); return render(); }
     if (d.jump) { pg = Math.max(0, pages.indexOf(d.jump)); return render(); }
+    if (d.aud) { if (d.aud === "all") audSel = audSel.has("all") ? new Set() : new Set(["all"]); else { audSel.delete("all"); audSel.has(d.aud) ? audSel.delete(d.aud) : audSel.add(d.aud); } aiSet.delete("aud"); setv("aud", audText()); return render(); }
     if (d.act === "cam") return $("#wzCam").click();
     if (d.act === "up") return $("#wzUp").click();
     if (d.act === "skip") { e.preventDefault(); skipPhotos = true; pg = pages.indexOf("type"); return render(); }

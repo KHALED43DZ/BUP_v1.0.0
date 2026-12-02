@@ -1,4 +1,4 @@
-const VERSION = "2.1.1";
+const VERSION = "2.2.0";
 const API = "https://generativelanguage.googleapis.com/v1beta/";
 const $ = s => document.querySelector(s);
 const S = {
@@ -413,8 +413,9 @@ function resetOut() {
   ["out", "prev"].forEach(id => { const v = $("#" + id); v.removeAttribute("src"); try { v.load(); } catch (e) { } ["", "-dl", "-sh", "-lbl"].forEach(s => $("#" + id + s).hidden = true); });
   window.__last = {}; $("#btnPort").hidden = true; $("#portType").hidden = true;
 }
-function showMain() { $("#viewAds").hidden = true; $("#viewBiz").hidden = true; $("#viewMain").hidden = false; window.scrollTo(0, 0); }
-async function openAds() { $("#viewMain").hidden = true; $("#viewBiz").hidden = true; $("#viewAds").hidden = false; window.scrollTo(0, 0); await renderProjects(); }
+function showMain() { $("#viewLp").hidden = true; $("#viewAds").hidden = true; $("#viewBiz").hidden = true; $("#viewMain").hidden = false; window.scrollTo(0, 0); }
+function openLp() { $("#viewMain").hidden = true; $("#viewBiz").hidden = true; $("#viewAds").hidden = true; $("#viewLp").hidden = false; window.scrollTo(0, 0); if (window.BIZ && window.BIZ.renderPort) window.BIZ.renderPort(); if (window.renderLanding) window.renderLanding(); }
+async function openAds() { $("#viewLp").hidden = true; $("#viewMain").hidden = true; $("#viewBiz").hidden = true; $("#viewAds").hidden = false; window.scrollTo(0, 0); await renderProjects(); }
 async function openProject(id, quiet = false) {
   const p = await DB.get(id); if (!p) return;
   cur = p; shots = p.shots; audioBlob = p.audio || null; dlgMode = p.form.mode === "dialogue";
@@ -434,7 +435,7 @@ function newProject() {
 
 /* ---------- Events ---------- */
 document.addEventListener("DOMContentLoaded", () => {
-  $("#ver").textContent = "الإصدار " + VERSION;
+  $("#ver").innerHTML = '<span class="vl">الإصدار </span>' + VERSION;
   $("#voice").innerHTML = VOICES.map(v => { const [n, d] = v.split(":"); return `<option value="${n}">${n} (${d})</option>`; }).join("");
   $("#voice").value = S.get("voice", "Kore");
   $("#voice").onchange = () => S.set("voice", $("#voice").value);
@@ -460,6 +461,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (d.sh) shareBlob(p[w], name); else { const x = document.createElement("a"); x.href = URL.createObjectURL(p[w]); x.download = name; x.click(); }
     }
   });
+  $("#btnLp").onclick = () => ($("#viewLp").hidden ? openLp() : showMain()); $("#btnLpBack").onclick = showMain; $("#btnToLp").onclick = openLp;
   $("#btnAds").onclick = openAds; $("#btnAdsBack").onclick = showMain;
   $("#btnSet").onclick = () => $("#dlg").showModal();
   $("#btnSave").onclick = () => {

@@ -135,7 +135,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try { if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] }); else msg("المشاركة المباشرة غير مدعومة، استعمل التحميل.", true); }
     catch (e) { if (e.name !== "AbortError") msg("تعذرت المشاركة: " + errText(e), true); }
   };
-  const show = b => { $("#viewAds").hidden = true; $("#viewBiz").hidden = !b; $("#viewMain").hidden = b; window.scrollTo(0, 0); if (b) { draw(); renderTpl(); renderPort(); } };
+  const show = b => { $("#viewAds").hidden = true; $("#viewLp").hidden = true; $("#viewBiz").hidden = !b; $("#viewMain").hidden = b; window.scrollTo(0, 0); if (b) { draw(); renderTpl(); renderPort(); } };
   $("#btnBiz").onclick = () => show($("#viewBiz").hidden);
   $("#btnBack").onclick = () => show(false);
 
@@ -225,6 +225,6 @@ document.addEventListener("DOMContentLoaded", () => {
     try { await W.put({ id: Date.now().toString(36), title: title || "عمل", created: Date.now(), blob: it.blob, name: it.name, tags: [$("#portType").value || "أخرى", ...(dlgMode ? ["حوار"] : [])], excerpt: ((cur && cur.shots && cur.shots[0] && cur.shots[0].voiceover) || "").slice(0, 120), photos: pick, show: pick.length > 0 }); msg("تم الحفظ في معرض الأعمال."); setTimeout(() => msg(""), 2000); renderPort(); }
     catch (err) { msg("تعذر الحفظ: " + errText(err), true); }
   };
-  window.BIZ = { biz, offer, sale, num, THEMES, save, getPort: async () => (await W.all()) || [] };
+  window.BIZ = { biz, offer, sale, num, THEMES, save, renderPort, getPort: async () => (await W.all()) || [] };
   renderPkgs(); noteOffer(); loadLogo(biz.logo); renderTpl(); renderPort();
 });

@@ -85,3 +85,5 @@ header .icon{padding:2px 8px}
 .addrow{display:flex;gap:8px}.addrow input{flex:1;margin:0}
 .spin{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--g);border-radius:50%;animation:sp 1s linear infinite;vertical-align:middle;margin-inline-end:8px}@keyframes sp{to{transform:rotate(360deg)}}
 .chip.warn{color:#f0b050;border-color:#c77700}
+.pillb{font-size:.82rem;padding:6px 12px;border-radius:10px;background:none;border:1px solid var(--line);color:var(--ink);white-space:nowrap}
+@media(max-width:520px){h1 small{display:none}.ver .vl{display:none}}
