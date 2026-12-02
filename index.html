@@ -184,7 +184,9 @@
 <dialog id="dlg">
   <h2>الإعدادات</h2>
   <label>مفاتيح التحليل والبرومبتات (مفتاح في كل سطر)<textarea id="kText" rows="4" dir="ltr"></textarea></label>
+  <div class="row"><label class="btnl">📄 استيراد من ملف txt<input type="file" accept=".txt,text/plain" data-keyfile="kText"></label></div>
   <label>مفاتيح الصوت (مفتاح في كل سطر)<textarea id="kAudio" rows="4" dir="ltr"></textarea></label>
+  <div class="row"><label class="btnl">📄 استيراد من ملف txt<input type="file" accept=".txt,text/plain" data-keyfile="kAudio"></label></div>
   <div class="row"><button id="btnTest">اختبار المفاتيح</button><button id="btnModels">جلب النماذج</button></div>
   <div id="testOut" class="mut"></div>
   <label>نموذج النص<select id="mText"></select></label>

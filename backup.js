@@ -74,5 +74,35 @@ document.addEventListener("DOMContentLoaded", () => {
   };
   $("#btnPersist").onclick = async () => { try { await navigator.storage.persist(); } catch (e) { } info(); };
   $("#btnAds").addEventListener("click", info);
+  /* ---- import API keys from a txt file ---- */
+  function decodeText(buf) {
+    const u = new Uint8Array(buf);
+    if (u[0] === 0xFF && u[1] === 0xFE) return new TextDecoder("utf-16le").decode(u.subarray(2));
+    if (u[0] === 0xFE && u[1] === 0xFF) return new TextDecoder("utf-16be").decode(u.subarray(2));
+    return new TextDecoder("utf-8").decode(u).replace(/^\uFEFF/, "");
+  }
+  function parseKeys(text) {
+    const found = [], skipped = [];
+    text.split(/[\r\n;,]+/).forEach(raw => {
+      let t = raw.trim(); if (!t || /^(#|\/\/)/.test(t)) return;
+      if (t.includes("=")) t = t.slice(t.lastIndexOf("=") + 1);
+      t = t.trim().replace(/^["'`]+|["'`]+$/g, "");
+      if (/^[A-Za-z0-9_\-.]{20,200}$/.test(t)) found.push(t); else skipped.push(raw.trim().slice(0, 24));
+    });
+    return { found, skipped };
+  }
+  document.querySelectorAll("input[data-keyfile]").forEach(inp => inp.addEventListener("change", async e => {
+    const id = inp.dataset.keyfile, f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    const out = $("#testOut");
+    try {
+      const { found, skipped } = parseKeys(decodeText(await f.arrayBuffer()));
+      if (!found.length) { out.innerHTML = `<div class="bad">لم أجد أي مفتاح صالح في الملف. اكتب كل مفتاح في سطر مستقل.</div>`; return; }
+      const box = $("#" + id), have = box.value.split(/\s+/).filter(Boolean), merged = [...new Set([...have, ...found])], added = merged.length - have.length;
+      box.value = merged.join("\n"); S.set(id, box.value);
+      const odd = found.filter(k => !k.startsWith("AIza")).length;
+      out.innerHTML = `<div class="ok">تمت إضافة ${added} مفتاح${found.length - added ? " (تجاهل " + (found.length - added) + " مكرر)" : ""} وحُفظت تلقائياً.</div>` + (skipped.length ? `<div class="bad">تعذّر قراءة ${skipped.length} سطر.</div>` : "") + (odd ? `<div class="mut">${odd} مفتاح بصيغة غير معتادة (المفاتيح تبدأ عادة بـ AIza).</div>` : "") + `<div class="mut">جاري اختبار المفاتيح…</div>`;
+      const head = out.innerHTML; await testKeys(); out.innerHTML = head.replace(/<div class="mut">جاري اختبار المفاتيح…<\/div>/, "") + out.innerHTML;
+    } catch (err) { out.innerHTML = `<div class="bad">تعذر قراءة الملف: ${esc(errText(err))}</div>`; }
+  }));
   window.__unzip = unzip; window.__makeBackup = makeBackup; window.__importBackup = importBackup;
 });
