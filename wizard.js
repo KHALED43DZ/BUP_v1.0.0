@@ -15,7 +15,7 @@ document.addEventListener("DOMContentLoaded", () => {
   OPT.drel = [...$("#drel").options].map(o => [o.value, o.textContent]);
   const EXTRAS = ["توصيل لكل الولايات", "الدفع عند الاستلام", "توصيل مجاني", "كمية محدودة"];
   const PREF_IDS = ["lang", "tone", "style", "people", "mode", "ratio", "dur"];
-  let pg = 0, pages = [], ai = null, aiSet = new Set(), probs = [], probSel = new Set(), extras = new Set(), disc = "", price = "", skipPhotos = false;
+  let pg = 0, pages = [], ai = null, aiSet = new Set(), probs = [], probSel = new Set(), extras = new Set(), disc = "", price = "", skipPhotos = false, analyzed = false;
 
   const val = id => $("#" + id).value;
   const setv = (id, v) => { $("#" + id).value = v; saveDraft(); toggleUsed(); };
@@ -107,6 +107,7 @@ Look ONLY at what is visible. Never invent brand names, specifications, prices o
       parts.push({ text: PROMPT });
       const model = $("#mText").value || "gemini-2.5-flash";
       const j = await withKeys("kText", k => gem(`models/${model}:generateContent`, { contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: .4 } }, k));
+      analyzed = true;
       applyAI(JSON.parse(j.candidates[0].content.parts.map(p => p.text || "").join("").replace(/```json|```/g, "").trim()));
       return true;
     } catch (e) { wzMsg("تعذر تحليل الصور: " + errText(e) + ". تابع باختيار الخيارات يدوياً.", true); return false; }
@@ -117,33 +118,57 @@ Look ONLY at what is visible. Never invent brand names, specifications, prices o
     const id = pages[pg]; wzMsg("");
     if (id === "photos") {
       if (!imgs.length && !skipPhotos) return wzMsg("أضف صورة، أو اضغط «المتابعة بدون صورة».", true);
-      if (imgs.length && !ai) {
+      if (imgs.length && !ai && !analyzed) {
         if (!keys("kText").length) { wzMsg("لا يوجد مفتاح Gemini. أضفه من الإعدادات لتفعيل التعرف التلقائي، أو تابع يدوياً.", true); pg = pages.indexOf("type"); return render(); }
-        const ok = await analyze(); pages = buildPages(); pg = ok ? pages.indexOf("ai") : pages.indexOf("type"); return render();
+        const ok = await analyze(); if (ok) snap(); pages = buildPages(); pg = ok ? pages.indexOf("ai") : pages.indexOf("type"); return render();
       }
     }
     if (id === "summary") return generateNow();
     pg = Math.min(pages.length - 1, pg + 1); render();
   }
-  function generateNow() {
+  async function snap() {
+    if (!imgs.length && !val("name").trim()) return;
+    try {
+      if (!window.__draftId) window.__draftId = Date.now().toString(36);
+      for (const x of imgs) if (!x.p) x.p = await imgB64(x.f, 800, .8);
+      const old = await DB.get(window.__draftId).catch(() => null);
+      await DB.put({ id: window.__draftId, draft: true, name: val("name").trim() || "مسودة بدون اسم", created: (old && old.created) || Date.now(), updated: Date.now(),
+        form: Object.fromEntries(FIELDS.map(k => [k, val(k)])), thumbs: imgs.map(x => x.t.split(",")[1]), photos: imgs.map(x => x.p), images: [], shots: [],
+        wz: { probs, sel: [...probSel], extras: [...extras], disc, price } });
+      renderProjects();
+    } catch (e) { }
+  }
+  async function generateNow() {
     if (!val("name").trim()) { pg = pages.indexOf("product"); render(); return wzMsg("اكتب اسم المنتج أولاً.", true); }
     setv("prob", [...probSel].map(i => probs[i]).join("\n"));
     setv("offer", offerText()); if (val("type") === "used") setv("uprice", price ? price + " دج" : "");
     S.set("wzPrefs", Object.fromEntries(PREF_IDS.map(k => [k, val(k)])));
-    closeWz(); $("#btnGen").click();
+    await snap(); closeWz(); $("#btnGen").click();
   }
   function closeWz() { $("#wz").classList.remove("on"); }
   window.openWizard = () => {
-    ai = null; aiSet = new Set(); probs = []; probSel = new Set(); extras = new Set(); disc = ""; price = ""; skipPhotos = false; wzMsg("");
+    ai = null; aiSet = new Set(); probs = []; probSel = new Set(); extras = new Set(); disc = ""; price = ""; skipPhotos = false; analyzed = false; window.__draftId = null; wzMsg("");
     const p = S.get("wzPrefs", null); if (p) PREF_IDS.forEach(k => { if (p[k] !== undefined) $("#" + k).value = p[k]; });
     saveDraft(); toggleUsed(); pages = buildPages(); pg = 0; $("#wz").classList.add("on"); render();
+  };
+
+  window.resumeDraft = p => {
+    newProject();
+    FIELDS.forEach(k => { if (p.form && p.form[k] !== undefined) $("#" + k).value = p.form[k]; });
+    imgs.length = 0;
+    (p.photos || []).forEach((b, i) => { const bin = atob(b), u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); imgs.push({ f: new File([u], "photo-" + (i + 1) + ".jpg", { type: "image/jpeg", lastModified: i }), t: "data:image/jpeg;base64," + ((p.thumbs || [])[i] || b), p: b }); });
+    renderGallery(imgs.map(x => x.t), [], true);
+    const z = p.wz || {}; probs = z.probs || []; probSel = new Set(z.sel || []); extras = new Set(z.extras || []); disc = z.disc || ""; price = z.price || "";
+    ai = null; aiSet = new Set(); analyzed = true; skipPhotos = !imgs.length; window.__draftId = p.id;
+    saveDraft(); toggleUsed(); pages = buildPages(); pg = pages.indexOf("summary"); wzMsg("تمت استعادة المسودة، راجع الملخص ثم ولّد الإعلان."); $("#wz").classList.add("on"); render();
   };
 
   /* ---- events ---- */
   $("#wzNext").onclick = next;
   $("#wzBack").onclick = () => { wzMsg(""); if (pg) { pg--; render(); } };
-  $("#wzx").onclick = closeWz;
-  $("#wzCam").onchange = $("#wzUp").onchange = async e => { const n = imgs.length; await addImages(e.target.files); e.target.value = ""; if (imgs.length === n) wzMsg("تعذرت إضافة الصورة.", true); ai = null; pages = buildPages(); render(); };
+  $("#wzx").onclick = async () => { closeWz(); await snap(); window.__draftId = null; };
+  document.addEventListener("visibilitychange", () => { if (document.hidden && $("#wz").classList.contains("on")) snap(); });
+  $("#wzCam").onchange = $("#wzUp").onchange = async e => { const n = imgs.length; await addImages(e.target.files); e.target.value = ""; if (imgs.length === n) wzMsg("تعذرت إضافة الصورة.", true); ai = null; analyzed = false; pages = buildPages(); render(); };
   $("#wzBody").addEventListener("input", e => {
     const k = e.target.dataset.in; if (!k) return;
     if (k === "price") price = e.target.value; else { $("#" + k).value = e.target.value; saveDraft(); aiSet.delete(k); }

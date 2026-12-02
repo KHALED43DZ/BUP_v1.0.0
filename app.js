@@ -1,4 +1,4 @@
-const VERSION = "2.0.0";
+const VERSION = "2.1.0";
 const API = "https://generativelanguage.googleapis.com/v1beta/";
 const $ = s => document.querySelector(s);
 const S = {
@@ -125,8 +125,8 @@ async function generate() {
     shots = d.shots; audioBlob = null; dlgMode = f.mode === "dialogue"; resetAudioUI();
     const thumbsArr = [], photosArr = [];
     for (const x of files) { thumbsArr.push(await imgB64(x, 240, .7)); photosArr.push(await imgB64(x, 800, .8)); }
-    cur = { id: Date.now().toString(36), created: Date.now(), name: f.name, caption: d.caption || "", thumbs: thumbsArr, photos: photosArr, images: d.images || [], voice: $("#voice").value, form: Object.fromEntries(FIELDS.map(k => [k, $("#" + k).value])) };
-    const saved = await saveCur(); S.set("curId", cur.id); renderGallery(cur.thumbs.map(t => "data:image/jpeg;base64," + t), cur.images); renderShots(d); renderProjects(); msg(saved ? "" : "تم إنشاء السيناريو لكن تعذر حفظه في المشاريع: " + (window.__saveErr || ""), !saved);
+    cur = { id: window.__draftId || Date.now().toString(36), created: Date.now(), name: f.name, caption: d.caption || "", thumbs: thumbsArr, photos: photosArr, images: d.images || [], voice: $("#voice").value, form: Object.fromEntries(FIELDS.map(k => [k, $("#" + k).value])) };
+    const saved = await saveCur(); S.set("curId", cur.id); window.__draftId = null; renderGallery(cur.thumbs.map(t => "data:image/jpeg;base64," + t), cur.images); renderShots(d); renderProjects(); msg(saved ? "" : "تم إنشاء السيناريو لكن تعذر حفظه في المشاريع: " + (window.__saveErr || ""), !saved);
   } catch (e) { msg("تعذر الإنشاء: " + e.message, true); }
   $("#btnGen").disabled = false;
 }
@@ -396,12 +396,12 @@ async function renderProjects() {
   if ($("#viewAds").hidden) return;
   adsUrls.forEach(u => URL.revokeObjectURL(u)); adsUrls = [];
   const vid = (p, k, label) => { const u = URL.createObjectURL(p[k]); adsUrls.push(u); return `<figure><figcaption>${label}</figcaption><video src="${u}#t=0.1" controls playsinline preload="metadata"></video><div class="row"><button data-sh="${p.id}|${k}">مشاركة</button><button data-dl="${p.id}|${k}">تحميل</button></div></figure>`; };
-  const btns = p => `<div class="row"><button data-open="${esc(p.id)}">فتح للتعديل أو الإكمال</button><button data-del="${esc(p.id)}">حذف</button></div>`;
+  const btns = p => `<div class="row"><button ${p.draft ? `data-resume="${esc(p.id)}">متابعة` : `data-open="${esc(p.id)}">فتح للتعديل أو الإكمال`}</button><button data-del="${esc(p.id)}">حذف</button></div>`;
   const card = p => {
     try {
       const f = p.form || {}, n = Array.isArray(p.shots) ? p.shots.length : 0, th = (p.thumbs && p.thumbs[0]) || p.thumb;
       const hasOut = isBlob(p.out), hasPrev = isBlob(p.prev), done = hasOut || hasPrev, when = new Date(p.updated || p.created || Date.now()).toLocaleDateString("fr-FR");
-      return `<div class="card ad${cur && cur.id === p.id ? " on" : ""}"><div class="adh">${th ? `<img src="data:image/jpeg;base64,${th}" alt="">` : `<div class="ph">▶</div>`}<div><b>${esc(p.name || "إعلان بلا اسم")}</b><span class="mut">${n ? n * 10 + " ث · " : ""}${LN[f.lang] || ""} · ${when}${isBlob(p.audio) ? " · 🔊" : ""}</span><span class="chip${done ? " ok" : ""}">${done ? "فيديو جاهز" : "بدون فيديو بعد"}</span></div></div>
+      return `<div class="card ad${cur && cur.id === p.id ? " on" : ""}"><div class="adh">${th ? `<img src="data:image/jpeg;base64,${th}" alt="">` : `<div class="ph">▶</div>`}<div><b>${esc(p.name || "إعلان بلا اسم")}</b><span class="mut">${n ? n * 10 + " ث · " : ""}${LN[f.lang] || ""} · ${when}${isBlob(p.audio) ? " · 🔊" : ""}</span>${p.draft ? `<span class="chip warn">مسودة غير مكتملة</span>` : `<span class="chip${done ? " ok" : ""}">${done ? "فيديو جاهز" : "بدون فيديو بعد"}</span>`}</div></div>
       ${done ? `<div class="vids">${hasOut ? vid(p, "out", "النسخة الأصلية") : ""}${hasPrev ? vid(p, "prev", "نسخة المعاينة") : ""}</div>` : ""}${btns(p)}</div>`;
     } catch (e) {
       return `<div class="card ad"><b>${esc((p && p.name) || "إعلان")}</b><span class="mut">تعذر عرض كامل تفاصيله</span>${btns(p || {})}</div>`;
@@ -450,6 +450,7 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#gallery").addEventListener("click", e => { const r = e.target.dataset.rm; if (r != null && imgs.length) { imgs.splice(+r, 1); renderGallery(imgs.map(x => x.t), [], true); } });
   $("#adsList").addEventListener("click", async e => {
     const d = e.target.dataset;
+    if (d.resume) { const dp = await DB.get(d.resume); if (dp) { showMain(); window.resumeDraft(dp); } return; }
     if (d.open) { await openProject(d.open); showMain(); setTimeout(() => $("#secRes").scrollIntoView({ behavior: "smooth" }), 80); }
     if (d.del && confirm("حذف هذا الإعلان نهائياً؟")) { await DB.del(d.del); if (cur && cur.id === d.del) { cur = null; S.set("curId", ""); } renderProjects(); }
     const k = d.sh || d.dl;

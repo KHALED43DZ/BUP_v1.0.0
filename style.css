@@ -84,3 +84,4 @@ header .icon{padding:2px 8px}
 .sumr{display:flex;justify-content:space-between;gap:10px;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:8px;cursor:pointer}.sumr span:first-child{color:var(--mut)}.sumr span:last-child{text-align:left}
 .addrow{display:flex;gap:8px}.addrow input{flex:1;margin:0}
 .spin{display:inline-block;width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--g);border-radius:50%;animation:sp 1s linear infinite;vertical-align:middle;margin-inline-end:8px}@keyframes sp{to{transform:rotate(360deg)}}
+.chip.warn{color:#f0b050;border-color:#c77700}

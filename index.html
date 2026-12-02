@@ -97,6 +97,9 @@
 <section>
   <div class="row between"><h2>إعلاناتي</h2><button id="btnAdsBack">← رجوع</button></div>
   <p class="mut">إعلاناتك المحفوظة على هذا الجهاز، وما اكتمل منها يظهر بنسختيه (الأصلية والمعاينة).</p>
+  <div class="row"><button id="btnBackup">💾 نسخة احتياطية</button><button id="btnRestore">⬆️ استيراد نسخة</button><button id="btnPersist" hidden>🔒 حماية التخزين</button></div>
+  <input type="file" id="restoreIn" accept=".zip" hidden>
+  <p id="stNote" class="mut"></p>
   <div id="adsList" class="ads"></div>
 </section>
 </main>
@@ -199,5 +202,6 @@
 <script src="biz.js"></script>
 <script src="landing.js"></script>
 <script src="wizard.js"></script>
+<script src="backup.js"></script>
 </body>
 </html>
