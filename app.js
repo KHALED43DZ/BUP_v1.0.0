@@ -1,4 +1,4 @@
-const VERSION = "2.2.0";
+const VERSION = "2.2.1";
 const API = "https://generativelanguage.googleapis.com/v1beta/";
 const $ = s => document.querySelector(s);
 const S = {
@@ -461,7 +461,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (d.sh) shareBlob(p[w], name); else { const x = document.createElement("a"); x.href = URL.createObjectURL(p[w]); x.download = name; x.click(); }
     }
   });
-  $("#btnLp").onclick = () => ($("#viewLp").hidden ? openLp() : showMain()); $("#btnLpBack").onclick = showMain; $("#btnToLp").onclick = openLp;
+  $("#btnHome").onclick = showMain; $("#btnLp").onclick = () => ($("#viewLp").hidden ? openLp() : showMain()); $("#btnLpBack").onclick = showMain; $("#btnToLp").onclick = openLp;
   $("#btnAds").onclick = openAds; $("#btnAdsBack").onclick = showMain;
   $("#btnSet").onclick = () => $("#dlg").showModal();
   $("#btnSave").onclick = () => {
