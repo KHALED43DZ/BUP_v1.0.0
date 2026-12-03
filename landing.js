@@ -266,9 +266,8 @@ var m="سلام، حاب نطلب إعلان فيديو بالدارجة من *"
 Brand: ${f.bName || "-"}. Slogan: ${f.bSlogan || "-"}. Coverage: ${f.bArea || "-"}. Packages: ${pk || "-"}.
 Return ONLY JSON: {"headline":string (max 9 words),"sub":string (max 25 words),"steps":[{"t":string (short title),"d":string (one short sentence)}] (3 or 4 items),"faq":[{"q":string,"a":string}] (3 or 4 items)}.
 Rules: never invent statistics, client counts, testimonials, guarantees, prices or delivery times. Where a detail is unknown, answer in general terms such as "نتفق عليه حسب طلبك". The real workflow is: the client sends photos and product details, receives a preview version, confirms payment, then receives the final video.`;
-      const model = $("#mText").value || "gemini-2.5-flash";
-      const j = await withKeys("kText", k => gem(`models/${model}:generateContent`, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: .7 } }, k));
-      const d = JSON.parse(j.candidates[0].content.parts.map(p => p.text || "").join("").replace(/```json|```/g, "").trim());
+      const j = await genText({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", temperature: .7 } });
+      const d = JSON.parse(textOf(j).replace(/```json|```/g, "").trim());
       const set = (id, v) => { biz.lp[id] = v; $("#" + id).value = v; };
       if (d.headline) set("lpHead", d.headline); if (d.sub) set("lpSub", d.sub);
       if (Array.isArray(d.steps)) set("lpSteps", d.steps.map(x => typeof x === "string" ? x : x.t + " | " + (x.d || "")).join("\n"));

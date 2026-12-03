@@ -1,4 +1,4 @@
-const VERSION = "2.2.1";
+const VERSION = "2.3.0";
 const API = "https://generativelanguage.googleapis.com/v1beta/";
 const $ = s => document.querySelector(s);
 const S = {
@@ -18,33 +18,80 @@ const keys = n => (S.get(n, "") || "").split(/\s+/).filter(Boolean);
 const rot = { kText: 0, kAudio: 0 }, cool = {};
 
 async function gem(path, body, key, method = "POST") {
-  const r = await fetch(API + path + (path.includes("?") ? "&" : "?") + "key=" + key, {
-    method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined
-  });
+  let r;
+  try {
+    r = await fetch(API + path + (path.includes("?") ? "&" : "?") + "key=" + key, {
+      method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined
+    });
+  } catch (err) { const ne = new Error("تعذر الاتصال بخادم Gemini، تحقق من الإنترنت."); ne.status = 0; throw ne; }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(j.error?.message || r.statusText); e.status = r.status; throw e; }
   return j;
 }
 
-async function withKeys(pool, fn) {
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const retryMs = e => { const m = /retry in ([\d.]+)s/i.exec(e.message || "") || /"retryDelay":\s*"(\d+)s"/.exec(e.message || ""); return m ? Math.ceil(parseFloat(m[1]) * 1000) + 500 : 60000; };
+async function withKeys(pool, fn, tag = "") {
   const ks = keys(pool);
-  if (!ks.length) throw new Error("أضف مفتاحاً واحداً على الأقل من الإعدادات.");
-  let last;
+  if (!ks.length) { const e = new Error("أضف مفتاحاً واحداً على الأقل من الإعدادات."); e.fatal = true; throw e; }
+  let last = null, tried = 0, wait = 0;
   for (let i = 0; i < ks.length; i++) {
-    const idx = (rot[pool] + i) % ks.length, k = ks[idx];
-    if (cool[k] > Date.now()) continue;
-    try { const r = await fn(k); rot[pool] = idx; return r; }
-    catch (e) {
-      last = e;
-      if ([429, 503, 403].includes(e.status) || /API key/i.test(e.message)) {
-        cool[k] = Date.now() + (e.status === 429 ? 60000 : 600000);
-        msg("المفتاح …" + k.slice(-4) + " غير متاح، الانتقال للتالي", true);
-        continue;
+    const idx = (rot[pool] + i) % ks.length, k = ks[idx], ck = k + "|" + tag, until = Math.max(cool[k] || 0, cool[ck] || 0);
+    if (until > Date.now()) { wait = Math.max(wait, until - Date.now()); continue; }
+    tried++;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try { const r = await fn(k); rot[pool] = idx; return r; }
+      catch (e) {
+        last = e; const t = e.message || "";
+        if (e.status === 503 || e.status === 500 || /overloaded|unavailable/i.test(t)) { if (attempt === 0) { await sleep(1500); continue; } break; }
+        if (e.status === 429) { e.quota = true; cool[ck] = Date.now() + (/limit:\s*0|PerDay|per day/i.test(t) ? 6 * 3600e3 : Math.min(retryMs(e), 90e3)); break; }
+        if (e.status === 403 || (e.status === 400 && /API key|API_KEY/i.test(t))) { e.badKey = true; cool[k] = Date.now() + 10 * 60e3; break; }
+        throw e;
       }
-      throw e;
     }
   }
-  throw last || new Error("كل المفاتيح مستنفدة مؤقتاً. انتظر دقيقة أو أضف مفاتيح.");
+  if (last) throw last;
+  const e = new Error("كل المفاتيح في انتظار قصير بسبب حد الطلبات (نحو " + Math.ceil(wait / 1000) + " ثانية)."); e.status = 429; e.quota = true; throw e;
+}
+const modelScore = n => (/flash/.test(n) ? 100 : 0) - (/lite/.test(n) ? 10 : 0) - (/preview|exp|thinking|latest/.test(n) ? 30 : 0) - (/pro/.test(n) ? 20 : 0) + (parseFloat((/gemini-(\d+(?:\.\d+)?)/.exec(n) || [0, 0])[1]) || 0);
+const bestOf = list => [...list].sort((x, y) => modelScore(y) - modelScore(x))[0];
+function textModels() {
+  const list = (S.get("mods", { t: [] }).t || []), ranked = [...list].sort((x, y) => modelScore(y) - modelScore(x)).slice(0, 3);
+  return [...new Set([$("#mText").value, ...ranked, "gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"].filter(Boolean))];
+}
+function ttsModels() {
+  const list = (S.get("mods", { s: [] }).s || []);
+  return [...new Set([$("#mTTS").value, ...list.filter(n => /flash/.test(n)), ...list, "gemini-2.5-flash-preview-tts"].filter(Boolean))];
+}
+function failText(att) {
+  const kind = x => x.status === 429 ? (/limit:\s*0/i.test(x.text) ? "غير متاح في الباقة المجانية" : /PerDay|per day/i.test(x.text) ? "انتهت حصة اليوم" : "تجاوز حد الطلبات") : x.status === 503 || x.status === 500 ? "الخدمة مزدحمة" : x.status === 404 ? "النموذج غير متوفر" : x.status === 403 || /API key|API_KEY/i.test(x.text) ? "المفتاح غير صالح" : x.status === 400 ? "طلب مرفوض" : "خطأ";
+  const all = k => att.every(x => k(x));
+  let tip = "";
+  if (all(x => x.status === 503 || x.status === 500)) tip = "خدمة Gemini مزدحمة الآن، أعد المحاولة بعد لحظات.";
+  else if (att.some(x => x.status === 429 && /PerDay|per day|limit:\s*0/i.test(x.text))) tip = "انتهت الحصة المجانية لبعض النماذج. جرّب لاحقاً أو أضف مفتاحاً من حساب Google آخر.";
+  else if (att.some(x => x.status === 429)) tip = "تجاوزت حد الطلبات في الدقيقة. انتظر دقيقة أو أضف مفاتيح أخرى.";
+  else if (att.some(x => x.status === 403 || /API key|API_KEY/i.test(x.text))) tip = "المفتاح غير صالح أو غير مسموح. تحقق منه في الإعدادات (زر اختبار المفاتيح).";
+  return "تعذر الاتصال بـ Gemini" + (tip ? ": " + tip : ".") + "\n" + att.slice(0, 4).map(x => "• " + x.m + " — " + kind(x) + " (" + (x.status || "؟") + ")").join("\n") + (att[0] ? "\nالتفاصيل: " + String(att[0].text).slice(0, 110) : "");
+}
+async function callModels(pool, models, body) {
+  const att = [];
+  for (const m of models.slice(0, 5)) {
+    try { return await withKeys(pool, k => gem(`models/${m}:generateContent`, body, k), m); }
+    catch (e) {
+      if (e.fatal || e.status === 0) throw e;
+      att.push({ m, status: e.status, text: e.message || "" });
+      if (e.badKey) break;
+      const specific = [429, 503, 500, 404].includes(e.status) || (e.status === 400 && /JSON mode|response_mime_type|responseMimeType|not supported|modality/i.test(e.message || ""));
+      if (!specific) throw e;
+    }
+  }
+  const err = new Error(failText(att)); err.attempts = att; throw err;
+}
+const genText = body => callModels("kText", textModels(), body);
+function textOf(j) {
+  const c = j.candidates && j.candidates[0];
+  if (!c || !c.content || !c.content.parts) throw new Error("لم يُرجع Gemini نصاً (" + ((j.promptFeedback && j.promptFeedback.blockReason) || (c && c.finishReason) || "رد فارغ") + ")، جرّب صوراً أو وصفاً مختلفاً.");
+  return c.content.parts.map(p => p.text || "").join("");
 }
 
 /* ---------- Settings ---------- */
@@ -65,6 +112,8 @@ async function loadModels() {
   const t = all.filter(n => n.startsWith("gemini") && !bad.test(n));
   const s = all.filter(n => /tts/.test(n));
   S.set("mods", { t: t.length ? t : ["gemini-2.5-flash"], s: s.length ? s : ["gemini-2.5-flash-preview-tts"] });
+  if (!t.includes(S.get("mText"))) S.set("mText", bestOf(t.length ? t : ["gemini-2.5-flash"]));
+  if (!s.includes(S.get("mTTS"))) S.set("mTTS", bestOf(s.length ? s : ["gemini-2.5-flash-preview-tts"]));
   initModels(); msg("");
 }
 async function testKeys() {
@@ -118,9 +167,8 @@ async function generate() {
       parts.push({ inlineData: { mimeType: "image/jpeg", data: await imgB64(files[i]) } });
     }
     parts.push({ text: buildPrompt(f, files.length) });
-    const model = $("#mText").value || "gemini-2.5-flash";
-    const j = await withKeys("kText", k => gem(`models/${model}:generateContent`, { contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: .9 } }, k));
-    const txt = j.candidates[0].content.parts.map(p => p.text || "").join("").replace(/```json|```/g, "").trim();
+    const j = await genText({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: .9 } });
+    const txt = textOf(j).replace(/```json|```/g, "").trim();
     const d = JSON.parse(txt);
     shots = d.shots; audioBlob = null; dlgMode = f.mode === "dialogue"; resetAudioUI();
     const thumbsArr = [], photosArr = [];
@@ -194,9 +242,8 @@ async function detectDefects() {
     const parts = [];
     for (let i = 0; i < imgs.length; i++) { parts.push({ text: "Image #" + (i + 1) + ":" }); parts.push({ inlineData: { mimeType: "image/jpeg", data: await imgB64(imgs[i].f) } }); }
     parts.push({ text: "These are photos of a USED item being sold. In Arabic, list only the defects, wear, scratches, stains, dents or damage that are CLEARLY visible, one per line, each ending with the image number like (#1). Be accurate and neutral: never invent a defect and never hide one. If nothing is clearly visible write: لا توجد عيوب واضحة في الصور. Output plain lines only." });
-    const model = $("#mText").value || "gemini-2.5-flash";
-    const j = await withKeys("kText", k => gem(`models/${model}:generateContent`, { contents: [{ parts }] }, k));
-    const t = j.candidates[0].content.parts.map(p => p.text || "").join("").trim(), el = $("#udef");
+    const j = await genText({ contents: [{ parts }] });
+    const t = textOf(j).trim(), el = $("#udef");
     el.value = (el.value.trim() ? el.value.trim() + "\n" : "") + t;
     msg("راجع قائمة العيوب وعدّلها: قد يفوّت الذكاء الاصطناعي عيباً أو يخطئ.");
   } catch (e) { msg("تعذر الفحص: " + errText(e), true); }
@@ -216,12 +263,13 @@ function wav(pcm, sr = 24000) {
 async function tts(text) {
   const f = readForm(), voice = $("#voice").value;
   const style = `Read this Algerian advertisement in a ${f.tone} tone with a natural Algerian accent, at a brisk, lively advertising pace, with short pauses between sentences: `;
-  const model = $("#mTTS").value || "gemini-2.5-flash-preview-tts";
-  const j = await withKeys("kAudio", k => gem(`models/${model}:generateContent`, {
+  const j = await callModels("kAudio", ttsModels(), {
     contents: [{ parts: [{ text: style + text }] }],
     generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } }
-  }, k));
-  const d = j.candidates[0].content.parts.find(p => p.inlineData).inlineData.data;
+  });
+  const pi = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts.find(p => p.inlineData);
+  if (!pi) throw new Error("لم يُرجع Gemini صوتاً، أعد المحاولة.");
+  const d = pi.inlineData.data;
   return wav(Uint8Array.from(atob(d), c => c.charCodeAt(0)));
 }
 async function genAudio() {

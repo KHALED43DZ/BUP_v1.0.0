@@ -87,3 +87,4 @@ header .icon{padding:2px 8px}
 .chip.warn{color:#f0b050;border-color:#c77700}
 .pillb{font-size:.82rem;padding:6px 12px;border-radius:10px;background:none;border:1px solid var(--line);color:var(--ink);white-space:nowrap}
 @media(max-width:520px){h1 small{display:none}.ver .vl{display:none}}
+#status,#wzMsg,#lpMsg{white-space:pre-line}

@@ -111,14 +111,13 @@ Look ONLY at what is visible. Never invent brand names, specifications, prices o
     $("#wzNext").disabled = true; $("#wzBack").disabled = true;
     try {
       const parts = [];
-      for (let i = 0; i < imgs.length; i++) { parts.push({ text: "Image #" + (i + 1) + ":" }); parts.push({ inlineData: { mimeType: "image/jpeg", data: await imgB64(imgs[i].f, 768, .8) } }); }
+      for (let i = 0; i < Math.min(imgs.length, 4); i++) { parts.push({ text: "Image #" + (i + 1) + ":" }); parts.push({ inlineData: { mimeType: "image/jpeg", data: await imgB64(imgs[i].f, 640, .75) } }); }
       parts.push({ text: PROMPT });
-      const model = $("#mText").value || "gemini-2.5-flash";
-      const j = await withKeys("kText", k => gem(`models/${model}:generateContent`, { contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: .4 } }, k));
-      analyzed = true;
-      applyAI(JSON.parse(j.candidates[0].content.parts.map(p => p.text || "").join("").replace(/```json|```/g, "").trim()));
+      const j = await genText({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: .4 } });
+      const d = JSON.parse(textOf(j).replace(/```json|```/g, "").trim());
+      analyzed = true; applyAI(d);
       return true;
-    } catch (e) { wzMsg("تعذر تحليل الصور: " + errText(e) + ". تابع باختيار الخيارات يدوياً.", true); return false; }
+    } catch (e) { wzMsg("تعذر تحليل الصور.\n" + errText(e) + "\nيمكنك المتابعة باختيار الخيارات يدوياً، أو الرجوع والمحاولة مجدداً.", true); return false; }
   }
 
   /* ---- navigation ---- */
