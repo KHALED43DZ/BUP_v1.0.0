@@ -1,4 +1,4 @@
-const VERSION = "2.3.0";
+const VERSION = "2.3.1";
 const API = "https://generativelanguage.googleapis.com/v1beta/";
 const $ = s => document.querySelector(s);
 const S = {
@@ -308,7 +308,7 @@ async function loadFF() {
   return (ff = f);
 }
 function renderClips() {
-  $("#clipList").innerHTML = clips.map((c, i) => `<li>${c.name} <button data-up="${i}">▲</button><button data-dn="${i}">▼</button><button data-rm="${i}">✕</button></li>`).join("");
+  $("#clipList").innerHTML = clips.map((c, i) => `<li>${esc(c.name)} <span class="mut">(${(c.size / 1048576).toFixed(1)} MB)</span> <button data-up="${i}">▲</button><button data-dn="${i}">▼</button><button data-rm="${i}">✕</button></li>`).join("");
 }
 const vidSize = b => new Promise(ok => { const v = document.createElement("video"), u = URL.createObjectURL(b); v.preload = "metadata"; v.onloadedmetadata = () => { ok({ w: v.videoWidth, h: v.videoHeight }); URL.revokeObjectURL(u); }; v.onerror = () => ok({ w: 0, h: 0 }); v.src = u; });
 function setOut(id, blob, name) {
@@ -358,6 +358,15 @@ async function makePreview(f, blob) {
   await f.deleteFile("prev.mp4").catch(() => { }); await f.deleteFile("wm.png").catch(() => { });
   return new Blob([d], { type: "video/mp4" });
 }
+async function probeClip(f, name) {
+  let log = ""; const h = ({ message }) => { log += message + "\n"; }; f.on("log", h);
+  try { await f.exec(["-hide_banner", "-i", name]); } catch (e) { }
+  f.off("log", h);
+  const v = /Video: ([^\n]+)/.exec(log), au = /Audio: ([^\n]+)/.exec(log), st = /start: (-?[\d.]+)/.exec(log);
+  const clean = s => s.replace(/,\s*\d+\s*kb\/s/g, "").replace(/\s*\(default\)/g, "").trim();
+  return { v: v ? clean(v[1]) : "", a: au ? clean(au[1]) : "", start: st ? parseFloat(st[1]) : 0 };
+}
+const uniformClips = (ps, keep) => ps.every(p => p.v) && ps.every(p => p.v === ps[0].v && Math.abs(p.start) < 0.1) && (!keep || ps.every(p => p.a === ps[0].a));
 async function merge() {
   const keep = $("#keepAudio").value === "keep";
   if (!keep && !audioBlob) return msg("ولّد الصوت أولاً.", true);
@@ -365,6 +374,7 @@ async function merge() {
   $("#btnMerge").disabled = true; ["prev", "prev-dl", "prev-sh", "prev-lbl"].forEach(i => $("#" + i).hidden = true); window.__last = {}; $("#btnPort").hidden = true; $("#portType").hidden = true;
   try {
     const f = await loadFF(); msg("جاري الدمج…");
+    for (const n of [...Array.from({ length: 16 }, (_, i) => `c${i}.mp4`), "out.mp4", "a.wav", "l.txt", "prev.mp4", "wm.png"]) await f.deleteFile(n).catch(() => { });
     if (!keep) await f.writeFile("a.wav", new Uint8Array(await audioBlob.arrayBuffer()));
     let list = "";
     for (let i = 0; i < clips.length; i++) {
@@ -372,6 +382,8 @@ async function merge() {
       list += `file 'c${i}.mp4'\n`;
     }
     await f.writeFile("l.txt", list);
+    const probes = []; for (let i = 0; i < clips.length; i++) probes.push(await probeClip(f, `c${i}.mp4`));
+    const uniform = uniformClips(probes, keep);
     const vd = (await Promise.all(clips.map(mediaDur))).reduce((s, x) => s + x, 0), ad = keep ? 0 : await mediaDur(audioBlob);
     let af = "apad", note = "";
     if (!keep && vd > 1 && ad > vd - 0.2) {
@@ -379,16 +391,26 @@ async function merge() {
       af = "atempo=" + r.toFixed(3) + ",apad"; note = " (تسريع الصوت ×" + r.toFixed(2) + ")";
       if (ad / r > vd) note += " الصوت ما زال أطول وسيُقص، اختصر النص.";
     }
-    let code;
-    if (keep) {
-      const b2 = ["-y", "-f", "concat", "-safe", "0", "-i", "l.txt"];
-      code = await f.exec([...b2, "-c", "copy", "-movflags", "+faststart", "out.mp4"]);
-      if (code !== 0) code = await f.exec([...b2, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "out.mp4"]);
-    } else {
-      const base = ["-y", "-f", "concat", "-safe", "0", "-i", "l.txt", "-i", "a.wav", "-map", "0:v:0", "-map", "1:a:0"];
-      const tail = ["-af", af, "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", "out.mp4"];
-      code = await f.exec([...base, "-c:v", "copy", ...tail]);
-      if (code !== 0) code = await f.exec([...base, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "yuv420p", ...tail]);
+    const cap = vd > 0.5 ? ["-t", (vd + 0.1).toFixed(2)] : [];
+    let code = 1;
+    if (uniform) {
+      if (keep) code = await f.exec(["-y", "-f", "concat", "-safe", "0", "-i", "l.txt", "-c", "copy", ...cap, "-movflags", "+faststart", "out.mp4"]);
+      else code = await f.exec(["-y", "-f", "concat", "-safe", "0", "-i", "l.txt", "-i", "a.wav", "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-af", af, "-c:a", "aac", "-b:a", "192k", "-shortest", ...cap, "-movflags", "+faststart", "out.mp4"]);
+    }
+    if (code !== 0) {
+      if (!uniform) { msg("المقاطع مختلفة الخصائص، يتم توحيدها قبل الدمج (أبطأ قليلاً)…"); note += " (وُحّدت خصائص المقاطع)"; }
+      const fs0 = await vidSize(clips[0]), n = clips.length, sc = Math.min(1, 1280 / Math.max(fs0.w || 720, fs0.h || 1280));
+      const W = Math.round((fs0.w || 720) * sc / 2) * 2, H = Math.round((fs0.h || 1280) * sc / 2) * 2;
+      const fm = /(\d+(?:\.\d+)?) fps/.exec(probes[0].v), fps = Math.min(60, Math.max(24, fm ? Math.round(parseFloat(fm[1])) : 30));
+      const useA = keep && probes.every(p => p.a);
+      if (keep && !useA) note += " (بعض المقاطع بلا صوت فدُمج الفيديو بدون صوت)";
+      let fc = clips.map((_, i) => `[${i}:v]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},format=yuv420p[v${i}]`).join(";");
+      if (useA) fc += ";" + clips.map((_, i) => `[${i}:a]aformat=sample_rates=44100:channel_layouts=stereo[a${i}]`).join(";") + ";" + clips.map((_, i) => `[v${i}][a${i}]`).join("") + `concat=n=${n}:v=1:a=1[v][a]`;
+      else fc += ";" + clips.map((_, i) => `[v${i}]`).join("") + `concat=n=${n}:v=1:a=0[v]`;
+      const ins = []; clips.forEach((_, i) => ins.push("-i", `c${i}.mp4`)); if (!keep) ins.push("-i", "a.wav");
+      const maps = useA ? ["-map", "[v]", "-map", "[a]"] : keep ? ["-map", "[v]"] : ["-map", "[v]", "-map", `${n}:a:0`];
+      const aud = useA ? ["-c:a", "aac", "-b:a", "192k"] : keep ? [] : ["-af", af, "-c:a", "aac", "-b:a", "192k", "-shortest"];
+      code = await f.exec(["-y", ...ins, "-filter_complex", fc, ...maps, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p", ...aud, ...cap, "-movflags", "+faststart", "out.mp4"]);
     }
     if (code !== 0) throw new Error("فشل الدمج، تأكد أن المقاطع بصيغة mp4.");
     const data = await f.readFile("out.mp4"), outBlob = new Blob([data], { type: "video/mp4" });
@@ -523,7 +545,11 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#shots").addEventListener("input", e => { const t = e.target; if (t.dataset.i) { shots[t.dataset.i][t.dataset.k] = t.value; saveSoon(); } });
   $("#shots").addEventListener("click", e => { const i = e.target.dataset.copy; if (i != null) { navigator.clipboard.writeText(shots[i].flow_prompt); msg("تم النسخ."); setTimeout(() => msg(""), 1200); } });
   $("#btnCopyAll").onclick = () => { navigator.clipboard.writeText(shots.map((s, i) => `لقطة ${i + 1}${s.shoot_yourself ? " [صوّرها بنفسك]" : ""}${s.refs && s.refs.length ? " (صور مرجعية: " + s.refs.map(r => "#" + r).join(" ") + ")" : ""}:\n${s.flow_prompt}`).join("\n\n")); msg("تم نسخ الكل."); setTimeout(() => msg(""), 1200); };
-  $("#clips").onchange = e => { clips = [...e.target.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); renderClips(); };
+  $("#clips").onchange = e => {
+    const add = [...e.target.files].sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true })); e.target.value = "";
+    add.forEach(fl => { if (!clips.some(c => c.name === fl.name && c.size === fl.size && c.lastModified === fl.lastModified)) clips.push(fl); });
+    renderClips(); msg("تمت إضافة " + add.length + " مقطع (المجموع " + clips.length + "). اضغط اختيار الملفات مرة أخرى لإضافة مقطع آخر."); setTimeout(() => msg(""), 3500);
+  };
   $("#clipList").addEventListener("click", e => {
     const d = e.target.dataset, sw = (a, b) => { if (b >= 0 && b < clips.length) [clips[a], clips[b]] = [clips[b], clips[a]]; };
     if (d.up != null) sw(+d.up, +d.up - 1); if (d.dn != null) sw(+d.dn, +d.dn + 1); if (d.rm != null) clips.splice(+d.rm, 1);
