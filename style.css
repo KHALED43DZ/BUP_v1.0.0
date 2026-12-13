@@ -88,3 +88,4 @@ header .icon{padding:2px 8px}
 .pillb{font-size:.82rem;padding:6px 12px;border-radius:10px;background:none;border:1px solid var(--line);color:var(--ink);white-space:nowrap}
 @media(max-width:520px){h1 small{display:none}.ver .vl{display:none}}
 #status,#wzMsg,#lpMsg{white-space:pre-line}
+.cbox{border:1px dashed var(--line);border-radius:10px;padding:10px;margin:10px 0}.cardrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.cardrow img{width:100%;max-height:130px;object-fit:cover;border-radius:8px;margin-top:6px}.cardrow button{padding:4px 8px;font-size:.8rem}

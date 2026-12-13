@@ -83,6 +83,13 @@
   <h2>4. الدمج</h2>
   <label>مقاطع Flow (mp4) — تتراكم المقاطع، فاضغط مرة أخرى لإضافة مقطع آخر<input id="clips" type="file" accept="video/*" multiple></label>
   <ol id="clipList"></ol>
+  <div class="cbox"><b>🎞 بطاقة مقدمة أو خاتمة (اختياري)</b>
+    <div class="cardrow">
+      <div><span class="mut">المقدمة</span><div class="row"><label class="btnl">+ صورة<input type="file" accept="image/*" id="introIn"></label><button type="button" id="introPrice">بطاقة الأسعار</button><button type="button" id="introX" hidden>✕</button></div><img id="introImg" alt="" hidden></div>
+      <div><span class="mut">الخاتمة</span><div class="row"><label class="btnl">+ صورة<input type="file" accept="image/*" id="outroIn"></label><button type="button" id="outroPrice">بطاقة الأسعار</button><button type="button" id="outroX" hidden>✕</button></div><img id="outroImg" alt="" hidden></div>
+    </div>
+    <label>مدة ظهور كل بطاقة<select id="cardDur"><option value="2">2 ثانية</option><option value="3" selected>3 ثوانٍ</option><option value="4">4 ثوانٍ</option><option value="5">5 ثوانٍ</option></select></label>
+  </div>
   <label>صوت الفيديو<select id="keepAudio"><option value="replace">استبدال بالتعليق المولد في التطبيق</option><option value="keep">الإبقاء على صوت مقاطع Flow (حوار)</option></select></label>
   <label>إنشاء نسخة معاينة بشريط مائل<select id="mkPrev"><option value="yes">نعم</option><option value="no">لا</option></select></label>
   <div class="row"><button id="btnMerge" class="main">ادمج الفيديو مع الصوت</button></div>

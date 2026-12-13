@@ -1,4 +1,4 @@
-const VERSION = "2.3.1";
+const VERSION = "2.4.0";
 const API = "https://generativelanguage.googleapis.com/v1beta/";
 const $ = s => document.querySelector(s);
 const S = {
@@ -358,6 +358,35 @@ async function makePreview(f, blob) {
   await f.deleteFile("prev.mp4").catch(() => { }); await f.deleteFile("wm.png").catch(() => { });
   return new Blob([d], { type: "video/mp4" });
 }
+const cardSlots = { intro: null, outro: null };
+async function cardJpeg(blob, W, H) {
+  const bm = await createImageBitmap(blob), c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, W, H);
+  const cover = Math.abs((bm.width / bm.height) / (W / H) - 1) < .15, s = cover ? Math.max(W / bm.width, H / bm.height) : Math.min(W / bm.width, H / bm.height), dw = bm.width * s, dh = bm.height * s;
+  x.drawImage(bm, (W - dw) / 2, (H - dh) / 2, dw, dh); if (bm.close) bm.close();
+  const b = await new Promise(ok => c.toBlob(ok, "image/jpeg", .92)); return new Uint8Array(await b.arrayBuffer());
+}
+function buildMergeArgs(o) {
+  const { n, W, H, fps, keep, useA, introOn, outroOn, CD, af, cap } = o, ins = [], idx = {};
+  for (let i = 0; i < n; i++) ins.push("-i", `c${i}.mp4`);
+  let ci = n;
+  if (introOn) { ins.push("-loop", "1", "-framerate", String(fps), "-t", String(CD), "-i", "i.jpg"); idx.i = ci++; }
+  if (outroOn) { ins.push("-loop", "1", "-framerate", String(fps), "-t", String(CD), "-i", "o.jpg"); idx.o = ci++; }
+  if (!keep) ins.push("-i", "a.wav");
+  const norm = `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},format=yuv420p`, fd = Math.min(0.4, CD / 3).toFixed(2), parts = [], order = [];
+  if (introOn) { parts.push(`[${idx.i}:v]${norm},fade=t=out:st=${(CD - fd).toFixed(2)}:d=${fd}[vi]`); order.push("i"); }
+  for (let i = 0; i < n; i++) { parts.push(`[${i}:v]${norm}[v${i}]`); order.push(i); }
+  if (outroOn) { parts.push(`[${idx.o}:v]${norm},fade=t=in:st=0:d=${fd}[vo]`); order.push("o"); }
+  const vn = k => (k === "i" ? "[vi]" : k === "o" ? "[vo]" : `[v${k}]`), an = k => `[a${k}]`;
+  if (useA) {
+    for (let i = 0; i < n; i++) parts.push(`[${i}:a]aformat=sample_rates=44100:channel_layouts=stereo[a${i}]`);
+    order.forEach(k => { if (k === "i" || k === "o") parts.push(`anullsrc=r=44100:cl=stereo,atrim=duration=${CD},asetpts=PTS-STARTPTS[a${k}]`); });
+    parts.push(order.map(k => vn(k) + an(k)).join("") + `concat=n=${order.length}:v=1:a=1[v][a]`);
+  } else parts.push(order.map(vn).join("") + `concat=n=${order.length}:v=1:a=0[v]`);
+  const maps = useA ? ["-map", "[v]", "-map", "[a]"] : keep ? ["-map", "[v]"] : ["-map", "[v]", "-map", `${ci}:a:0`];
+  const aud = useA ? ["-c:a", "aac", "-b:a", "192k"] : keep ? [] : ["-af", af, "-c:a", "aac", "-b:a", "192k", "-shortest"];
+  return ["-y", ...ins, "-filter_complex", parts.join(";"), ...maps, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p", ...aud, ...cap, "-movflags", "+faststart", "out.mp4"];
+}
 async function probeClip(f, name) {
   let log = ""; const h = ({ message }) => { log += message + "\n"; }; f.on("log", h);
   try { await f.exec(["-hide_banner", "-i", name]); } catch (e) { }
@@ -374,7 +403,7 @@ async function merge() {
   $("#btnMerge").disabled = true; ["prev", "prev-dl", "prev-sh", "prev-lbl"].forEach(i => $("#" + i).hidden = true); window.__last = {}; $("#btnPort").hidden = true; $("#portType").hidden = true;
   try {
     const f = await loadFF(); msg("جاري الدمج…");
-    for (const n of [...Array.from({ length: 16 }, (_, i) => `c${i}.mp4`), "out.mp4", "a.wav", "l.txt", "prev.mp4", "wm.png"]) await f.deleteFile(n).catch(() => { });
+    for (const n of [...Array.from({ length: 16 }, (_, i) => `c${i}.mp4`), "out.mp4", "a.wav", "l.txt", "prev.mp4", "wm.png", "i.jpg", "o.jpg"]) await f.deleteFile(n).catch(() => { });
     if (!keep) await f.writeFile("a.wav", new Uint8Array(await audioBlob.arrayBuffer()));
     let list = "";
     for (let i = 0; i < clips.length; i++) {
@@ -391,26 +420,26 @@ async function merge() {
       af = "atempo=" + r.toFixed(3) + ",apad"; note = " (تسريع الصوت ×" + r.toFixed(2) + ")";
       if (ad / r > vd) note += " الصوت ما زال أطول وسيُقص، اختصر النص.";
     }
-    const cap = vd > 0.5 ? ["-t", (vd + 0.1).toFixed(2)] : [];
+    const hasCards = !!(cardSlots.intro || cardSlots.outro), CD = +$("#cardDur").value || 3, introD = cardSlots.intro ? CD : 0, outroD = cardSlots.outro ? CD : 0;
+    const cap = vd > 0.5 ? ["-t", (vd + introD + outroD + 0.1).toFixed(2)] : [];
+    if (introD && !keep) af = af.replace("apad", "adelay=" + Math.round(introD * 1000) + ":all=1,apad");
     let code = 1;
-    if (uniform) {
+    if (uniform && !hasCards) {
       if (keep) code = await f.exec(["-y", "-f", "concat", "-safe", "0", "-i", "l.txt", "-c", "copy", ...cap, "-movflags", "+faststart", "out.mp4"]);
       else code = await f.exec(["-y", "-f", "concat", "-safe", "0", "-i", "l.txt", "-i", "a.wav", "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-af", af, "-c:a", "aac", "-b:a", "192k", "-shortest", ...cap, "-movflags", "+faststart", "out.mp4"]);
     }
     if (code !== 0) {
       if (!uniform) { msg("المقاطع مختلفة الخصائص، يتم توحيدها قبل الدمج (أبطأ قليلاً)…"); note += " (وُحّدت خصائص المقاطع)"; }
-      const fs0 = await vidSize(clips[0]), n = clips.length, sc = Math.min(1, 1280 / Math.max(fs0.w || 720, fs0.h || 1280));
+      else if (hasCards) msg("جاري دمج البطاقات مع الفيديو…");
+      const fs0 = await vidSize(clips[0]), sc = Math.min(1, 1280 / Math.max(fs0.w || 720, fs0.h || 1280));
       const W = Math.round((fs0.w || 720) * sc / 2) * 2, H = Math.round((fs0.h || 1280) * sc / 2) * 2;
       const fm = /(\d+(?:\.\d+)?) fps/.exec(probes[0].v), fps = Math.min(60, Math.max(24, fm ? Math.round(parseFloat(fm[1])) : 30));
       const useA = keep && probes.every(p => p.a);
       if (keep && !useA) note += " (بعض المقاطع بلا صوت فدُمج الفيديو بدون صوت)";
-      let fc = clips.map((_, i) => `[${i}:v]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},format=yuv420p[v${i}]`).join(";");
-      if (useA) fc += ";" + clips.map((_, i) => `[${i}:a]aformat=sample_rates=44100:channel_layouts=stereo[a${i}]`).join(";") + ";" + clips.map((_, i) => `[v${i}][a${i}]`).join("") + `concat=n=${n}:v=1:a=1[v][a]`;
-      else fc += ";" + clips.map((_, i) => `[v${i}]`).join("") + `concat=n=${n}:v=1:a=0[v]`;
-      const ins = []; clips.forEach((_, i) => ins.push("-i", `c${i}.mp4`)); if (!keep) ins.push("-i", "a.wav");
-      const maps = useA ? ["-map", "[v]", "-map", "[a]"] : keep ? ["-map", "[v]"] : ["-map", "[v]", "-map", `${n}:a:0`];
-      const aud = useA ? ["-c:a", "aac", "-b:a", "192k"] : keep ? [] : ["-af", af, "-c:a", "aac", "-b:a", "192k", "-shortest"];
-      code = await f.exec(["-y", ...ins, "-filter_complex", fc, ...maps, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p", ...aud, ...cap, "-movflags", "+faststart", "out.mp4"]);
+      if (cardSlots.intro) await f.writeFile("i.jpg", await cardJpeg(cardSlots.intro, W, H));
+      if (cardSlots.outro) await f.writeFile("o.jpg", await cardJpeg(cardSlots.outro, W, H));
+      code = await f.exec(buildMergeArgs({ n: clips.length, W, H, fps, keep, useA, introOn: !!introD, outroOn: !!outroD, CD, af, cap }));
+      if (hasCards) note += " (مع البطاقات)";
     }
     if (code !== 0) throw new Error("فشل الدمج، تأكد أن المقاطع بصيغة mp4.");
     const data = await f.readFile("out.mp4"), outBlob = new Blob([data], { type: "video/mp4" });
@@ -424,7 +453,7 @@ async function merge() {
       catch (e) { msg("تم الدمج، لكن تعذر إنشاء المعاينة: " + errText(e), true); }
       window.__ph = "الدمج";
     }
-    ["out.mp4", "a.wav", "l.txt"].forEach(n => f.deleteFile(n).catch(() => { }));
+    ["out.mp4", "a.wav", "l.txt", "i.jpg", "o.jpg"].forEach(n => f.deleteFile(n).catch(() => { }));
   } catch (e) { msg("خطأ في الدمج: " + errText(e), true); }
   $("#btnMerge").disabled = false;
 }
@@ -499,7 +528,7 @@ function newProject() {
   FIELDS.forEach(k => { const e = $("#" + k); if (e.tagName === "SELECT") { const i = [...e.options].findIndex(o => o.defaultSelected); e.selectedIndex = i >= 0 ? i : 0; } else e.value = ""; });
   S.set("curId", ""); S.set("draft", null); toggleUsed();
   $("#img").value = ""; imgs = []; renderGallery([]); ["secRes", "secAud", "secMerge"].forEach(id => $("#" + id).hidden = true);
-  resetOut(); clips = []; $("#clips").value = ""; renderClips(); msg("");
+  resetOut(); clips = []; $("#clips").value = ""; renderClips(); if (window.resetCards) window.resetCards(); msg("");
   renderProjects(); window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -550,6 +579,22 @@ document.addEventListener("DOMContentLoaded", () => {
     add.forEach(fl => { if (!clips.some(c => c.name === fl.name && c.size === fl.size && c.lastModified === fl.lastModified)) clips.push(fl); });
     renderClips(); msg("تمت إضافة " + add.length + " مقطع (المجموع " + clips.length + "). اضغط اختيار الملفات مرة أخرى لإضافة مقطع آخر."); setTimeout(() => msg(""), 3500);
   };
+  const setCard = (slot, blob) => {
+    cardSlots[slot] = blob; const im = $("#" + slot + "Img"), x = $("#" + slot + "X");
+    if (im.dataset.u) URL.revokeObjectURL(im.dataset.u);
+    if (blob) { const u = URL.createObjectURL(blob); im.src = u; im.dataset.u = u; } else { im.removeAttribute("src"); im.dataset.u = ""; }
+    im.hidden = !blob; x.hidden = !blob;
+  };
+  window.resetCards = () => { setCard("intro", null); setCard("outro", null); };
+  ["intro", "outro"].forEach(slot => {
+    $("#" + slot + "In").onchange = e => { const f1 = e.target.files[0]; e.target.value = ""; if (f1) setCard(slot, f1); };
+    $("#" + slot + "X").onclick = () => setCard(slot, null);
+    $("#" + slot + "Price").onclick = async () => {
+      const c = $("#card");
+      if (!c || c.width < 600) return msg("افتح صفحتي التجارية 💼 أولاً لتجهيز بطاقة الأسعار.", true);
+      setCard(slot, await new Promise(ok => c.toBlob(ok, "image/png")));
+    };
+  });
   $("#clipList").addEventListener("click", e => {
     const d = e.target.dataset, sw = (a, b) => { if (b >= 0 && b < clips.length) [clips[a], clips[b]] = [clips[b], clips[a]]; };
     if (d.up != null) sw(+d.up, +d.up - 1); if (d.dn != null) sw(+d.dn, +d.dn + 1); if (d.rm != null) clips.splice(+d.rm, 1);
