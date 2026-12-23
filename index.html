@@ -99,8 +99,63 @@
   <h3 id="prev-lbl" hidden>نسخة المعاينة (للزبون)</h3>
   <video id="prev" controls playsinline hidden></video>
   <div class="row"><a id="prev-dl" class="btn" hidden download="preview.mp4">تحميل المعاينة</a><button id="prev-sh" hidden>مشاركة</button></div>
-  <div class="row"><select id="portType" hidden style="width:auto"></select><button id="btnPort" hidden>حفظ في معرض الأعمال</button></div>
+    <h3 id="edit-lbl" hidden>النسخة المعدّلة (ترجمة/موسيقى/شريط)</h3>
+  <video id="edit" controls playsinline hidden></video>
+  <div class="row"><a id="edit-dl" class="btn" hidden download="edited.mp4">تحميل المعدّلة</a><button id="edit-sh" hidden>مشاركة</button></div>
+  <h3 id="ep-lbl" hidden>معاينة النسخة المعدّلة (للزبون)</h3>
+  <video id="ep" controls playsinline hidden></video>
+  <div class="row"><a id="ep-dl" class="btn" hidden download="edited_preview.mp4">تحميل المعاينة</a><button id="ep-sh" hidden>مشاركة</button></div>
+<div class="row"><select id="portType" hidden style="width:auto"></select><button id="btnPort" hidden>حفظ في معرض الأعمال</button></div>
 </section>
+<section id="secStudio" hidden>
+  <h2>5. استوديو التعديل</h2>
+  <p class="mut">أضف ترجمة وموسيقى وشريط دعوة وملصق سعر وشعاراً، ثم اضغط «تطبيق». تُنفَّذ كلها في عملية واحدة على النسخة الأصلية وتُحفظ كنسخة جديدة دون استبدال الأصل.</p>
+  <details class="tool" open><summary>💬 ترجمة على الفيديو</summary>
+    <label class="chk"><input type="checkbox" id="stSubOn"> تفعيل الترجمة</label>
+    <label>نص الترجمة (سطر لكل ظهور، ويتوزع على زمن الكلام)<textarea id="stSubText" rows="6"></textarea></label>
+    <div class="row"><button type="button" id="stSubAuto">اقتراح من نص الإعلان</button></div>
+    <div class="grid">
+      <label>اللون<select id="stSubColor"><option value="#ffffff">أبيض</option><option value="#ffd84d">أصفر</option></select></label>
+      <label>الحجم<select id="stSubSize"><option value="s">صغير</option><option value="m" selected>متوسط</option><option value="l">كبير</option></select></label>
+      <label>الموضع<select id="stSubPos"><option value="bottom" selected>أسفل</option><option value="middle">وسط</option><option value="top">أعلى</option></select></label>
+      <label>الخلفية<select id="stSubBox"><option value="1" selected>مربع داكن</option><option value="0">بدون (حدود)</option></select></label>
+    </div>
+  </details>
+  <details class="tool"><summary>🎵 موسيقى خلفية</summary>
+    <label class="chk"><input type="checkbox" id="stMusOn"> تفعيل الموسيقى</label>
+    <label>ملف الموسيقى (استعمل موسيقى مرخّصة)<input type="file" id="stMusFile" accept="audio/*"></label>
+    <label>شدة الموسيقى<input type="range" id="stMusVol" min="5" max="60" value="25"></label>
+    <label class="chk"><input type="checkbox" id="stDuck" checked> خفضها أثناء الكلام</label>
+    <p class="mut">تتلاشى الموسيقى في آخر ثانية ونصف، وتتكرر إن كانت أقصر من الفيديو.</p>
+  </details>
+  <details class="tool"><summary>📣 شريط الدعوة وملصق السعر والشعار</summary>
+    <label class="chk"><input type="checkbox" id="stCtaOn"> شريط دعوة أسفل الفيديو</label>
+    <label>نص الشريط<input id="stCtaText" placeholder="مثال: اتصل الآن 0555 12 34 56"></label>
+    <label>يظهر<select id="stCtaWin"><option value="all">طوال الفيديو</option><option value="last3" selected>آخر 3 ثوانٍ</option><option value="first3">أول 3 ثوانٍ</option></select></label>
+    <label class="chk"><input type="checkbox" id="stPriceOn"> ملصق السعر</label>
+    <div class="grid">
+      <label>السعر (دج)<input type="number" inputmode="numeric" id="stPrice"></label>
+      <label>السعر القديم (اختياري)<input type="number" inputmode="numeric" id="stOld"></label>
+      <label>الزاوية<select id="stPriceCorner"><option value="tr">أعلى يمين</option><option value="tl">أعلى يسار</option><option value="br">أسفل يمين</option><option value="bl">أسفل يسار</option></select></label>
+      <label>يظهر<select id="stPriceWin"><option value="all">طوال الفيديو</option><option value="last3">آخر 3 ثوانٍ</option><option value="first3">أول 3 ثوانٍ</option></select></label>
+    </div>
+    <label class="chk"><input type="checkbox" id="stLogoOn"> شعار</label>
+    <div class="grid">
+      <label>المصدر<select id="stLogoSrc"><option value="profile">شعار صفحتي التجارية</option><option value="upload">رفع صورة</option></select></label>
+      <label>الزاوية<select id="stLogoCorner"><option value="tl" selected>أعلى يسار</option><option value="tr">أعلى يمين</option><option value="bl">أسفل يسار</option><option value="br">أسفل يمين</option></select></label>
+      <label>الحجم<select id="stLogoSize"><option value=".12">صغير</option><option value=".18" selected>متوسط</option><option value=".26">كبير</option></select></label>
+      <label>صورة الشعار<input type="file" id="stLogoFile" accept="image/*"></label>
+    </div>
+  </details>
+  <div class="cbox"><b>معاينة إطار</b>
+    <canvas id="stFrame" width="2" height="2"></canvas>
+    <label>الزمن (ثانية)<input type="range" id="stT" min="0" max="10" step="0.1" value="1"></label>
+    <div class="row"><button type="button" id="stRefresh">تحديث المعاينة</button></div>
+  </div>
+  <label class="chk"><input type="checkbox" id="stPrev" checked> إنشاء معاينة بشريط مائل للنسخة المعدّلة</label>
+  <div class="row"><button class="main" id="stApply">✨ تطبيق التعديلات</button></div>
+</section>
+
 </main>
 <main id="viewAds" hidden>
 <section>
@@ -224,5 +279,6 @@
 <script src="landing.js"></script>
 <script src="wizard.js"></script>
 <script src="backup.js"></script>
+<script src="studio.js"></script>
 </body>
 </html>

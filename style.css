@@ -89,3 +89,4 @@ header .icon{padding:2px 8px}
 @media(max-width:520px){h1 small{display:none}.ver .vl{display:none}}
 #status,#wzMsg,#lpMsg{white-space:pre-line}
 .cbox{border:1px dashed var(--line);border-radius:10px;padding:10px;margin:10px 0}.cardrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}.cardrow img{width:100%;max-height:130px;object-fit:cover;border-radius:8px;margin-top:6px}.cardrow button{padding:4px 8px;font-size:.8rem}
+details.tool{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:10px}details.tool>summary{cursor:pointer;font-weight:700;margin-bottom:6px}#stFrame{display:block;width:100%;max-width:360px;margin:8px auto;border-radius:8px;background:#000}#stT,#stMusVol{padding:0}

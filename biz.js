@@ -219,8 +219,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (d.wdel && confirm("حذف هذا العمل من المعرض؟")) { await W.del(w.id); renderPort(); }
   });
   $("#btnPort").onclick = async () => {
-    const it = (window.__last || {}).prev || (window.__last || {}).out; if (!it) return;
-    const title = prompt("عنوان العمل في المعرض:", it.name.replace(/_(preview|original)\.mp4$/, "")); if (title === null) return;
+    const L = window.__last || {}, it = L.ep || L.prev || L.edit || L.out; if (!it) return;
+    const title = prompt("عنوان العمل في المعرض:", it.name.replace(/_(edited_preview|edited|preview|original)\.mp4$/, "")); if (title === null) return;
     const ph = (cur && cur.photos) || [], rf = ((cur && cur.shots && cur.shots[0] && cur.shots[0].refs) || []).filter(n => n >= 1 && n <= ph.length), pick = rf.length ? rf.slice(0, 3).map(n => ph[n - 1]) : ph.slice(0, 1);
     try { await W.put({ id: Date.now().toString(36), title: title || "عمل", created: Date.now(), blob: it.blob, name: it.name, tags: [$("#portType").value || "أخرى", ...(dlgMode ? ["حوار"] : [])], excerpt: ((cur && cur.shots && cur.shots[0] && cur.shots[0].voiceover) || "").slice(0, 120), photos: pick, show: pick.length > 0 }); msg("تم الحفظ في معرض الأعمال."); setTimeout(() => msg(""), 2000); renderPort(); }
     catch (err) { msg("تعذر الحفظ: " + errText(err), true); }

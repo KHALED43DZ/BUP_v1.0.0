@@ -1,4 +1,4 @@
-const VERSION = "2.4.0";
+const VERSION = "2.5.0";
 const API = "https://generativelanguage.googleapis.com/v1beta/";
 const $ = s => document.querySelector(s);
 const S = {
@@ -317,6 +317,7 @@ function setOut(id, blob, name) {
   ["", "-dl", "-sh", "-lbl"].forEach(s => $("#" + id + s).hidden = false);
   $("#" + id + "-sh").onclick = () => shareBlob(blob, name);
   (window.__last = window.__last || {})[id] = { blob, name }; $("#btnPort").hidden = false; $("#portType").hidden = false; $("#portType").value = $("#type").selectedOptions[0].textContent;
+  if (id === "out" && window.studioOnOut) window.studioOnOut(blob);
 }
 async function shareBlob(b, name) {
   const file = new File([b], name, { type: "video/mp4" });
@@ -347,12 +348,12 @@ async function wmPng(W, H) {
   const b = await new Promise(ok => c.toBlob(ok, "image/png"));
   return new Uint8Array(await b.arrayBuffer());
 }
-async function makePreview(f, blob) {
+async function makePreview(f, blob, inName = "out.mp4") {
   const { w, h } = await vidSize(blob);
   if (!w) throw new Error("تعذر قراءة أبعاد الفيديو");
   const s = Math.min(1, (w > h ? 640 : 480) / w), W = Math.round(w * s / 2) * 2, H = Math.round(h * s / 2) * 2;
   await f.writeFile("wm.png", await wmPng(W, H));
-  const r = await f.exec(["-y", "-i", "out.mp4", "-i", "wm.png", "-filter_complex", "[0:v]scale=" + W + ":" + H + "[b];[b][1:v]overlay=0:0", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", "prev.mp4"]);
+  const r = await f.exec(["-y", "-i", inName, "-i", "wm.png", "-filter_complex", "[0:v]scale=" + W + ":" + H + "[b];[b][1:v]overlay=0:0", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", "prev.mp4"]);
   if (r !== 0) throw new Error("فشل ترميز المعاينة");
   const d = await f.readFile("prev.mp4");
   await f.deleteFile("prev.mp4").catch(() => { }); await f.deleteFile("wm.png").catch(() => { });
@@ -413,11 +414,11 @@ async function merge() {
     await f.writeFile("l.txt", list);
     const probes = []; for (let i = 0; i < clips.length; i++) probes.push(await probeClip(f, `c${i}.mp4`));
     const uniform = uniformClips(probes, keep);
-    const vd = (await Promise.all(clips.map(mediaDur))).reduce((s, x) => s + x, 0), ad = keep ? 0 : await mediaDur(audioBlob);
-    let af = "apad", note = "";
+    const cd = await Promise.all(clips.map(mediaDur)), vd = cd.reduce((s, x) => s + x, 0), ad = keep ? 0 : await mediaDur(audioBlob);
+    let af = "apad", note = "", voiceEff = ad;
     if (!keep && vd > 1 && ad > vd - 0.2) {
       const r = Math.min(1.25, ad / (vd - 0.3));
-      af = "atempo=" + r.toFixed(3) + ",apad"; note = " (تسريع الصوت ×" + r.toFixed(2) + ")";
+      voiceEff = ad / r; af = "atempo=" + r.toFixed(3) + ",apad"; note = " (تسريع الصوت ×" + r.toFixed(2) + ")";
       if (ad / r > vd) note += " الصوت ما زال أطول وسيُقص، اختصر النص.";
     }
     const hasCards = !!(cardSlots.intro || cardSlots.outro), CD = +$("#cardDur").value || 3, introD = cardSlots.intro ? CD : 0, outroD = cardSlots.outro ? CD : 0;
@@ -445,7 +446,7 @@ async function merge() {
     const data = await f.readFile("out.mp4"), outBlob = new Blob([data], { type: "video/mp4" });
     const fn = (cur && cur.name ? cur.name : "ad").replace(/[^\w\u0600-\u06FF]+/g, "_");
     setOut("out", outBlob, fn + "_original.mp4");
-    if (cur) { cur.out = outBlob; cur.prev = null; cur.fn = fn; await saveCur(); renderProjects(); }
+    if (cur) { cur.out = outBlob; cur.prev = null; cur.edit = null; cur.ep = null; cur.fn = fn; cur.meta = { introD, outroD, voice: keep ? 0 : voiceEff, clipDurs: cd }; await saveCur(); renderProjects(); }
     for (let i = 0; i < clips.length; i++) await f.deleteFile(`c${i}.mp4`).catch(() => { });
     msg("تم الدمج." + note);
     if ($("#mkPrev").value === "yes") {
@@ -499,9 +500,9 @@ async function renderProjects() {
   const card = p => {
     try {
       const f = p.form || {}, n = Array.isArray(p.shots) ? p.shots.length : 0, th = (p.thumbs && p.thumbs[0]) || p.thumb;
-      const hasOut = isBlob(p.out), hasPrev = isBlob(p.prev), done = hasOut || hasPrev, when = new Date(p.updated || p.created || Date.now()).toLocaleDateString("fr-FR");
+      const hasOut = isBlob(p.out), hasPrev = isBlob(p.prev), hasEd = isBlob(p.edit), hasEp = isBlob(p.ep), done = hasOut || hasPrev || hasEd || hasEp, when = new Date(p.updated || p.created || Date.now()).toLocaleDateString("fr-FR");
       return `<div class="card ad${cur && cur.id === p.id ? " on" : ""}"><div class="adh">${th ? `<img src="data:image/jpeg;base64,${th}" alt="">` : `<div class="ph">▶</div>`}<div><b>${esc(p.name || "إعلان بلا اسم")}</b><span class="mut">${n ? n * 10 + " ث · " : ""}${LN[f.lang] || ""} · ${when}${isBlob(p.audio) ? " · 🔊" : ""}</span>${p.draft ? `<span class="chip warn">مسودة غير مكتملة</span>` : `<span class="chip${done ? " ok" : ""}">${done ? "فيديو جاهز" : "بدون فيديو بعد"}</span>`}</div></div>
-      ${done ? `<div class="vids">${hasOut ? vid(p, "out", "النسخة الأصلية") : ""}${hasPrev ? vid(p, "prev", "نسخة المعاينة") : ""}</div>` : ""}${btns(p)}</div>`;
+      ${done ? `<div class="vids">${hasOut ? vid(p, "out", "النسخة الأصلية") : ""}${hasPrev ? vid(p, "prev", "نسخة المعاينة") : ""}${hasEd ? vid(p, "edit", "النسخة المعدّلة") : ""}${hasEp ? vid(p, "ep", "معاينة المعدّلة") : ""}</div>` : ""}${btns(p)}</div>`;
     } catch (e) {
       return `<div class="card ad"><b>${esc((p && p.name) || "إعلان")}</b><span class="mut">تعذر عرض كامل تفاصيله</span>${btns(p || {})}</div>`;
     }
@@ -509,8 +510,8 @@ async function renderProjects() {
   $("#adsList").innerHTML = list.length ? list.map(card).join("") : `<p class="mut">لا توجد إعلانات بعد. أول إعلان تنشئه سيُحفظ هنا تلقائياً.</p>`;
 }
 function resetOut() {
-  ["out", "prev"].forEach(id => { const v = $("#" + id); v.removeAttribute("src"); try { v.load(); } catch (e) { } ["", "-dl", "-sh", "-lbl"].forEach(s => $("#" + id + s).hidden = true); });
-  window.__last = {}; $("#btnPort").hidden = true; $("#portType").hidden = true;
+  ["out", "prev", "edit", "ep"].forEach(id => { const v = $("#" + id); v.removeAttribute("src"); try { v.load(); } catch (e) { } ["", "-dl", "-sh", "-lbl"].forEach(s => $("#" + id + s).hidden = true); });
+  window.__last = {}; $("#btnPort").hidden = true; $("#portType").hidden = true; if (window.studioReset) window.studioReset();
 }
 function showMain() { $("#viewLp").hidden = true; $("#viewAds").hidden = true; $("#viewBiz").hidden = true; $("#viewMain").hidden = false; window.scrollTo(0, 0); }
 function openLp() { $("#viewMain").hidden = true; $("#viewBiz").hidden = true; $("#viewAds").hidden = true; $("#viewLp").hidden = false; window.scrollTo(0, 0); if (window.BIZ && window.BIZ.renderPort) window.BIZ.renderPort(); if (window.renderLanding) window.renderLanding(); }
@@ -520,7 +521,7 @@ async function openProject(id, quiet = false) {
   cur = p; shots = p.shots; audioBlob = p.audio || null; dlgMode = p.form.mode === "dialogue";
   if (!quiet) { FIELDS.forEach(k => { if (p.form[k] !== undefined) $("#" + k).value = p.form[k]; }); if (p.voice) $("#voice").value = p.voice; toggleUsed(); saveDraft(); S.set("curId", id); }
   imgs = []; resetAudioUI(); renderGallery((p.thumbs || []).map(t => "data:image/jpeg;base64," + t), p.images); renderShots({ caption: p.caption }, quiet); if (audioBlob) showAudio();
-  resetOut(); const fn0 = p.fn || "ad"; if (p.out) setOut("out", p.out, fn0 + "_original.mp4"); if (p.prev) setOut("prev", p.prev, fn0 + "_preview.mp4");
+  resetOut(); const fn0 = p.fn || "ad"; if (p.out) setOut("out", p.out, fn0 + "_original.mp4"); if (p.prev) setOut("prev", p.prev, fn0 + "_preview.mp4"); if (p.edit) setOut("edit", p.edit, fn0 + "_edited.mp4"); if (p.ep) setOut("ep", p.ep, fn0 + "_edited_preview.mp4");
   renderProjects();
 }
 function newProject() {
@@ -556,7 +557,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const k = d.sh || d.dl;
     if (k) {
       const [id, w] = k.split("|"), p = adsCache[id]; if (!p || !p[w]) return;
-      const name = (p.fn || "ad") + (w === "out" ? "_original.mp4" : "_preview.mp4");
+      const name = (p.fn || "ad") + ({ out: "_original", prev: "_preview", edit: "_edited", ep: "_edited_preview" }[w] || "_video") + ".mp4";
       if (d.sh) shareBlob(p[w], name); else { const x = document.createElement("a"); x.href = URL.createObjectURL(p[w]); x.download = name; x.click(); }
     }
   });

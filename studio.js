@@ -1,0 +1,168 @@
+document.addEventListener("DOMContentLoaded", () => {
+  const sec = $("#secStudio"), FONT = '"Cairo", Tahoma, "Segoe UI", sans-serif';
+  let srcBlob = null, vinfo = null, vidEl = null, vidUrl = "";
+  const bizData = () => S.get("biz", null) || {};
+  const accent = () => ((bizData().f || {}).bColor) || "#22b573";
+  const lum = h => { const c = parseInt(h.slice(1), 16); return (0.299 * (c >> 16) + 0.587 * ((c >> 8) & 255) + 0.114 * (c & 255)) / 255; };
+  const fmt = n => String(Math.round(+n)).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0");
+  const mk = (w, h) => { const c = document.createElement("canvas"); c.width = Math.max(2, Math.round(w)); c.height = Math.max(2, Math.round(h)); return c; };
+  const rr = (x, X, Y, W, H, r) => { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + W, Y, X + W, Y + H, r); x.arcTo(X + W, Y + H, X, Y + H, r); x.arcTo(X, Y + H, X, Y, r); x.arcTo(X, Y, X + W, Y, r); x.closePath(); };
+  const wrap = (x, text, maxW) => { const lines = []; let l = ""; String(text).split(/\s+/).forEach(w => { const t = l ? l + " " + w : w; if (x.measureText(t).width > maxW && l) { lines.push(l); l = w; } else l = t; }); if (l) lines.push(l); return lines; };
+  const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("تعذر قراءة صورة الشعار")); i.src = src; });
+  const fonts = async () => { try { await document.fonts.load("bold 30px Cairo"); } catch (e) { } };
+  const win = (kind, d) => kind === "last3" ? [Math.max(0, d - 3), d] : kind === "first3" ? [0, Math.min(3, d)] : [0, d];
+
+  /* ---- subtitles text ---- */
+  function chunk(raw) {
+    const out = [];
+    String(raw).replace(/([.!؟?…،,؛;:])\s+/g, "$1\n").split(/\n+/).map(s => s.trim()).filter(Boolean).forEach(s => {
+      const w = s.split(/\s+/); let i = 0;
+      while (i < w.length) { let n = Math.min(6, w.length - i); if (w.length - i - n === 1) n++; out.push(w.slice(i, i + n).join(" ")); i += n; }
+    });
+    return out;
+  }
+  const dlgLines = p => { const s = String(p || ""), i = s.search(/Dialogue\s*\(/i); return i < 0 ? [] : [...s.slice(i).matchAll(/:\s*"([^"]+)"/g)].map(m => m[1].trim()); };
+  const autoText = () => chunk((dlgMode ? shots.flatMap(s => dlgLines(s.flow_prompt)) : shots.map(s => s.voiceover || "")).join("\n")).join("\n");
+  const span = d => { const m = (cur && cur.meta) || {}, i0 = m.introD || 0, o0 = m.outroD || 0; let t0 = i0, t1 = m.voice ? i0 + m.voice : d - o0; if (!(t1 > t0 + 1)) { t0 = 0; t1 = d; } return [t0, Math.min(t1, d)]; };
+
+  /* ---- layers (canvases) ---- */
+  function subLayer(text, W, o) {
+    const px = Math.round(W * ({ s: .042, m: .052, l: .066 }[o.size] || .052)), x0 = mk(W, 10).getContext("2d"); x0.font = `bold ${px}px ${FONT}`;
+    const lines = wrap(x0, text, W * .86), lh = Math.round(px * 1.45), pad = Math.round(px * .45), hh = lines.length * lh + pad * 2, c = mk(W, hh), x = c.getContext("2d");
+    x.direction = "rtl"; x.textAlign = "center"; x.textBaseline = "middle"; x.font = `bold ${px}px ${FONT}`;
+    const bw = Math.min(W * .94, Math.max(...lines.map(l => x.measureText(l).width)) + pad * 3);
+    if (o.box) { x.fillStyle = "rgba(0,0,0,.62)"; rr(x, (W - bw) / 2, 0, bw, hh, px * .4); x.fill(); }
+    lines.forEach((l, i) => { const y = pad + lh * i + lh / 2; if (!o.box) { x.lineWidth = px * .16; x.lineJoin = "round"; x.strokeStyle = "rgba(0,0,0,.9)"; x.strokeText(l, W / 2, y); } x.fillStyle = o.color; x.fillText(l, W / 2, y); });
+    return c;
+  }
+  function ctaLayer(text, W, H) {
+    const bh = Math.round(H * .07), bw = Math.round(W * .9), c = mk(bw, bh), x = c.getContext("2d"), acc = accent();
+    x.fillStyle = acc; rr(x, 0, 0, bw, bh, bh / 2); x.fill(); x.direction = "rtl"; x.textAlign = "center"; x.textBaseline = "middle";
+    let px = Math.round(bh * .5); do { x.font = `bold ${px}px ${FONT}`; px -= 2; } while (x.measureText(text).width > bw * .9 && px > 12);
+    x.fillStyle = lum(acc) > .6 ? "#10190f" : "#ffffff"; x.fillText(text, bw / 2, bh / 2 + 2); return c;
+  }
+  function priceLayer(price, old, W) {
+    const bw = Math.round(W * .3), bh = Math.round(bw * .62), c = mk(bw, bh), x = c.getContext("2d"), acc = accent();
+    x.fillStyle = acc; rr(x, 0, 0, bw, bh, bh * .25); x.fill(); x.direction = "rtl"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = lum(acc) > .6 ? "#10190f" : "#ffffff";
+    if (old) { x.font = `bold ${Math.round(bh * .2)}px ${FONT}`; const t = fmt(old) + " دج", tw = x.measureText(t).width; x.fillText(t, bw / 2, bh * .27); x.fillRect(bw / 2 - tw / 2, bh * .27, tw, 3); }
+    const t2 = fmt(price) + " دج"; let px = Math.round(bh * (old ? .38 : .44)); do { x.font = `bold ${px}px ${FONT}`; px -= 2; } while (x.measureText(t2).width > bw * .9 && px > 12);
+    x.fillText(t2, bw / 2, old ? bh * .66 : bh * .5); return c;
+  }
+  async function logoLayer(src, W, frac) {
+    const img = await loadImg(src), lw = Math.round(W * frac), lh = Math.round(lw * img.height / img.width), c = mk(lw, lh), x = c.getContext("2d"); x.globalAlpha = .92; x.drawImage(img, 0, 0, lw, lh); return c;
+  }
+  const place = (corner, w, h, W, H, padB) => { const m = Math.round(W * .04); return { x: corner.endsWith("l") ? m : W - w - m, y: corner.startsWith("t") ? Math.round(H * .06) : H - h - m - (padB || 0) }; };
+
+  async function collect(info) {
+    await fonts(); const { w: W, h: H, dur: d } = info, L = [], ctaOn = $("#stCtaOn").checked && $("#stCtaText").value.trim();
+    if ($("#stSubOn").checked) {
+      const lines = $("#stSubText").value.split("\n").map(s => s.trim()).filter(Boolean).slice(0, 30);
+      const o = { size: $("#stSubSize").value, color: $("#stSubColor").value, box: $("#stSubBox").value === "1" }, pos = $("#stSubPos").value;
+      const [t0, t1] = span(d), wts = lines.map(l => Math.max(8, l.length)), tot = wts.reduce((a, b) => a + b, 0) || 1; let t = t0;
+      lines.forEach((l, i) => {
+        const c = subLayer(l, W, o), dl = (t1 - t0) * wts[i] / tot;
+        const y = pos === "top" ? Math.round(H * .1) : pos === "middle" ? Math.round((H - c.height) / 2) : Math.round(H - c.height - H * (ctaOn ? .14 : .1));
+        L.push({ kind: "sub", canvas: c, x: 0, y, start: t + .03, end: Math.max(t + .3, t + dl - .03) }); t += dl;
+      });
+    }
+    if (ctaOn) { const c = ctaLayer($("#stCtaText").value.trim(), W, H), [a, b] = win($("#stCtaWin").value, d); L.push({ kind: "cta", canvas: c, x: Math.round((W - c.width) / 2), y: Math.round(H - c.height - H * .035), start: a, end: b }); }
+    let logo = null;
+    if ($("#stLogoOn").checked) {
+      const src = $("#stLogoSrc").value === "profile" ? bizData().logo : ($("#stLogoFile").files[0] ? URL.createObjectURL($("#stLogoFile").files[0]) : "");
+      if (src) { const c = await logoLayer(src, W, +$("#stLogoSize").value), cn = $("#stLogoCorner").value, p = place(cn, c.width, c.height, W, H, ctaOn ? Math.round(H * .1) : 0); logo = { corner: cn, h: c.height }; L.push({ kind: "logo", canvas: c, x: p.x, y: p.y, start: 0, end: d }); }
+    }
+    if ($("#stPriceOn").checked && +$("#stPrice").value > 0) {
+      const c = priceLayer(+$("#stPrice").value, +$("#stOld").value || 0, W), cn = $("#stPriceCorner").value, p = place(cn, c.width, c.height, W, H, ctaOn ? Math.round(H * .1) : 0), [a, b] = win($("#stPriceWin").value, d);
+      if (logo && logo.corner === cn) p.y += (cn.startsWith("t") ? 1 : -1) * (logo.h + Math.round(W * .03));
+      L.push({ kind: "price", canvas: c, x: p.x, y: p.y, start: a, end: b });
+    }
+    return L;
+  }
+
+  /* ---- ffmpeg arguments ---- */
+  function studioArgs(o) {
+    const { layers, dur, hasAudio, music } = o, ins = ["-i", "in.mp4"], fc = [];
+    layers.forEach((l, i) => ins.push("-i", `l${i}.png`));
+    const mi = layers.length + 1; if (music) ins.push("-stream_loop", "-1", "-i", "m.bin");
+    let last = "0:v";
+    layers.forEach((l, i) => { const out = i === layers.length - 1 ? "vout" : `o${i}`; fc.push(`[${last}][${i + 1}:v]overlay=${Math.round(l.x)}:${Math.round(l.y)}:enable='between(t,${l.start.toFixed(2)},${l.end.toFixed(2)})'[${out}]`); last = out; });
+    if (music) {
+      const base = `[${mi}:a]volume=${music.vol.toFixed(2)},afade=t=out:st=${Math.max(0, dur - 1.5).toFixed(2)}:d=1.5`;
+      if (hasAudio && music.duck && !music.simple) fc.push("[0:a]asplit=2[a0][sc]", `${base}[mus]`, "[mus][sc]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350[md]", "[a0][md]amix=inputs=2:duration=first:normalize=0[aout]");
+      else if (hasAudio) fc.push(`${base}[mus]`, music.simple ? "[0:a][mus]amix=inputs=2:duration=first,volume=2[aout]" : "[0:a][mus]amix=inputs=2:duration=first:normalize=0[aout]");
+      else fc.push(`${base},atrim=duration=${dur.toFixed(2)}[aout]`);
+    }
+    const maps = [...(layers.length ? ["-map", "[vout]"] : ["-map", "0:v:0"]), ...(music ? ["-map", "[aout]"] : hasAudio ? ["-map", "0:a:0"] : [])];
+    const v = layers.length ? ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p"] : ["-c:v", "copy"];
+    const a = music ? ["-c:a", "aac", "-b:a", "192k"] : hasAudio ? ["-c:a", "copy"] : [];
+    return ["-y", ...ins, ...(fc.length ? ["-filter_complex", fc.join(";")] : []), ...maps, ...v, ...a, "-t", (dur + 0.05).toFixed(2), "-movflags", "+faststart", "edit.mp4"];
+  }
+  window.__studio = { studioArgs, collect, chunk, dlgLines };
+
+  /* ---- preview frame ---- */
+  async function frameAt(t) {
+    if (!vidEl) { vidUrl = URL.createObjectURL(srcBlob); vidEl = document.createElement("video"); vidEl.muted = true; vidEl.playsInline = true; vidEl.preload = "auto"; vidEl.src = vidUrl; await new Promise(ok => { vidEl.onloadeddata = ok; vidEl.onerror = ok; setTimeout(ok, 4000); }); }
+    await new Promise(ok => { vidEl.onseeked = ok; try { vidEl.currentTime = Math.min(t, Math.max(0, (vidEl.duration || t) - 0.05)); } catch (e) { ok(); } setTimeout(ok, 1500); });
+    return vidEl;
+  }
+  let pvT; const previewSoon = () => { clearTimeout(pvT); pvT = setTimeout(drawPreview, 300); };
+  async function drawPreview() {
+    if (!srcBlob || !vinfo) return;
+    try {
+      const layers = await collect(vinfo), t = +$("#stT").value || 0, cv = $("#stFrame"), s = Math.min(1, 360 / vinfo.w);
+      cv.width = Math.round(vinfo.w * s); cv.height = Math.round(vinfo.h * s); const x = cv.getContext("2d");
+      x.fillStyle = "#000"; x.fillRect(0, 0, cv.width, cv.height);
+      try { x.drawImage(await frameAt(t), 0, 0, cv.width, cv.height); } catch (e) { }
+      layers.filter(l => t >= l.start && t <= l.end).forEach(l => x.drawImage(l.canvas, l.x * s, l.y * s, l.canvas.width * s, l.canvas.height * s));
+    } catch (e) { msg("تعذرت المعاينة: " + errText(e), true); }
+  }
+
+  /* ---- show / reset ---- */
+  window.studioReset = () => { sec.hidden = true; srcBlob = null; vinfo = null; if (vidUrl) URL.revokeObjectURL(vidUrl); vidEl = null; vidUrl = ""; $("#stSubText").value = ""; $("#stCtaText").value = ""; };
+  window.studioOnOut = async blob => {
+    if (vidUrl) URL.revokeObjectURL(vidUrl); vidEl = null; vidUrl = ""; srcBlob = blob; sec.hidden = false;
+    const [sz, dur] = await Promise.all([vidSize(blob), mediaDur(blob)]); vinfo = { w: sz.w || 720, h: sz.h || 1280, dur: dur || 10 };
+    if (!$("#stSubText").value) $("#stSubText").value = autoText();
+    if (!$("#stCtaText").value) $("#stCtaText").value = $("#offer").value || "";
+    $("#stT").max = vinfo.dur.toFixed(1); previewSoon();
+  };
+  $("#stSubAuto").onclick = () => { $("#stSubText").value = autoText(); previewSoon(); };
+  sec.addEventListener("input", e => { if (e.target.id !== "stMusFile" && e.target.id !== "stMusVol") previewSoon(); });
+  sec.addEventListener("change", e => { if (e.target.id !== "stMusFile") previewSoon(); });
+  $("#stRefresh").onclick = drawPreview;
+
+  /* ---- apply ---- */
+  async function apply() {
+    if (!srcBlob || !vinfo) return msg("لا يوجد فيديو لتعديله بعد.", true);
+    const wantMusic = $("#stMusOn").checked && $("#stMusFile").files[0];
+    if ($("#stMusOn").checked && !wantMusic) return msg("اختر ملف الموسيقى أولاً.", true);
+    $("#stApply").disabled = true; window.__ph = "تطبيق التعديلات"; msg("جاري تجهيز التعديلات…");
+    try {
+      const layers = await collect(vinfo);
+      if (!layers.length && !wantMusic) throw new Error("فعّل أداة واحدة على الأقل (ترجمة أو موسيقى أو شريط أو ملصق أو شعار).");
+      const f = await loadFF(); msg("جاري تطبيق التعديلات…");
+      for (const n of ["in.mp4", "edit.mp4", "m.bin", ...Array.from({ length: 40 }, (_, i) => `l${i}.png`)]) await f.deleteFile(n).catch(() => { });
+      await f.writeFile("in.mp4", new Uint8Array(await srcBlob.arrayBuffer()));
+      for (let i = 0; i < layers.length; i++) { const b = await new Promise(ok => layers[i].canvas.toBlob(ok, "image/png")); await f.writeFile(`l${i}.png`, new Uint8Array(await b.arrayBuffer())); }
+      if (wantMusic) await f.writeFile("m.bin", new Uint8Array(await $("#stMusFile").files[0].arrayBuffer()));
+      const hasAudio = !!(await probeClip(f, "in.mp4")).a, vol = (+$("#stMusVol").value || 25) / 100;
+      const mk2 = (duck, simple) => ({ layers, dur: vinfo.dur, hasAudio, music: wantMusic ? { vol, duck, simple: !!simple } : null });
+      let code = await f.exec(studioArgs(mk2($("#stDuck").checked)));
+      if (code !== 0 && wantMusic && $("#stDuck").checked) { msg("تعذر خفض الموسيقى أثناء الكلام، جاري المحاولة بدونه…"); code = await f.exec(studioArgs(mk2(false))); }
+      if (code !== 0 && wantMusic) { msg("جاري المحاولة بطريقة دمج صوت أبسط…"); code = await f.exec(studioArgs(mk2(false, true))); }
+      if (code !== 0) throw new Error("فشل تطبيق التعديلات.");
+      const data = await f.readFile("edit.mp4"), edBlob = new Blob([data], { type: "video/mp4" }), fn = (cur && cur.fn) || "ad";
+      setOut("edit", edBlob, fn + "_edited.mp4"); let epBlob = null;
+      if (cur) { cur.edit = edBlob; cur.ep = null; await saveCur(); }
+      msg("تم تطبيق التعديلات.");
+      if ($("#stPrev").checked) {
+        try { window.__ph = "إنشاء المعاينة"; epBlob = await makePreview(f, edBlob, "edit.mp4"); setOut("ep", epBlob, fn + "_edited_preview.mp4"); if (cur) { cur.ep = epBlob; await saveCur(); } msg("تم إنشاء النسخة المعدّلة ومعاينتها."); }
+        catch (e) { msg("تم التعديل، لكن تعذر إنشاء المعاينة: " + errText(e), true); }
+      }
+      renderProjects(); ["in.mp4", "edit.mp4", "m.bin", ...layers.map((_, i) => `l${i}.png`)].forEach(n => f.deleteFile(n).catch(() => { }));
+      $("#edit-lbl").scrollIntoView({ behavior: "smooth" });
+    } catch (e) { msg("خطأ في التعديل: " + errText(e), true); }
+    window.__ph = "الدمج"; $("#stApply").disabled = false;
+  }
+  $("#stApply").onclick = apply;
+});

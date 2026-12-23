@@ -17,10 +17,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const files = [], meta = { v: 1, app: "BUP", date: Date.now(), projects: [], portfolio: [], biz: S.get("biz", null), wzPrefs: S.get("wzPrefs", null) };
     const put = async (name, blob) => { files.push({ name, data: new Uint8Array(await blob.arrayBuffer()) }); return name; };
     for (const p of (await DB.all()) || []) {
-      const c = { ...p }; delete c.audio; delete c.out; delete c.prev;
+      const c = { ...p }; delete c.audio; delete c.out; delete c.prev; delete c.edit; delete c.ep;
       if (isBlob(p.audio)) c.audioFile = await put("files/p-" + p.id + "-audio.wav", p.audio);
       if (withVideos && isBlob(p.out)) c.outFile = await put("files/p-" + p.id + "-out.mp4", p.out);
       if (withVideos && isBlob(p.prev)) c.prevFile = await put("files/p-" + p.id + "-prev.mp4", p.prev);
+      if (withVideos && isBlob(p.edit)) c.editFile = await put("files/p-" + p.id + "-edit.mp4", p.edit);
+      if (withVideos && isBlob(p.ep)) c.epFile = await put("files/p-" + p.id + "-ep.mp4", p.ep);
       meta.projects.push(c);
     }
     for (const w of (await DB.tx("readonly", s => s.getAll(), "w")) || []) {
@@ -34,8 +36,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const meta = JSON.parse(dec.decode(files["backup.json"])), blob = (n, t) => n && files[n] ? new Blob([files[n]], { type: t }) : null;
     let np = 0, nw = 0;
     for (const c of meta.projects || []) {
-      const p = { ...c }; delete p.audioFile; delete p.outFile; delete p.prevFile;
+      const p = { ...c }; delete p.audioFile; delete p.outFile; delete p.prevFile; delete p.editFile; delete p.epFile;
       const a = blob(c.audioFile, "audio/wav"), o = blob(c.outFile, "video/mp4"), v = blob(c.prevFile, "video/mp4"); if (a) p.audio = a; if (o) p.out = o; if (v) p.prev = v;
+      const ed = blob(c.editFile, "video/mp4"), ep = blob(c.epFile, "video/mp4"); if (ed) p.edit = ed; if (ep) p.ep = ep;
       await DB.put(p); np++;
     }
     for (const c of meta.portfolio || []) { const w = { ...c }; delete w.blobFile; const b = blob(c.blobFile, "video/mp4"); if (!b) continue; w.blob = b; await DB.tx("readwrite", s => s.put(w), "w"); nw++; }
