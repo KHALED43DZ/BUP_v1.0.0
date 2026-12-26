@@ -53,16 +53,31 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   const place = (corner, w, h, W, H, padB) => { const m = Math.round(W * .04); return { x: corner.endsWith("l") ? m : W - w - m, y: corner.startsWith("t") ? Math.round(H * .06) : H - h - m - (padB || 0) }; };
 
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  function getTrim(info) {
+    const s0 = +$("#stTrimS").value || 0, e0 = $("#stTrimE").value === "" ? info.dur : +$("#stTrimE").value, s = clamp(s0, 0, Math.max(0, info.dur - 1)), e = clamp(e0, s + 1, info.dur);
+    return (s > 0.05 || e < info.dur - 0.05) ? { s, e, l: e - s } : null;
+  }
+  function colorVals() { return { br: +$("#stBr").value / 100, ct: +$("#stCt").value / 100, sa: +$("#stSa").value / 100, wm: +$("#stWm").value / 100 }; }
+  function colorChain() {
+    const c = colorVals(); if (Math.abs(c.br) < .005 && Math.abs(c.ct - 1) < .005 && Math.abs(c.sa - 1) < .005 && Math.abs(c.wm) < .02) return null;
+    let f = `eq=brightness=${c.br.toFixed(3)}:contrast=${c.ct.toFixed(3)}:saturation=${c.sa.toFixed(3)}`;
+    if (Math.abs(c.wm) >= .02) { const k = (c.wm * .2).toFixed(3), n = (-c.wm * .2).toFixed(3); f += `,colorbalance=rs=${k}:rm=${k}:bs=${n}:bm=${n}`; }
+    return f;
+  }
+  const PRESETS = { normal: [0, 100, 100, 0], vivid: [0, 112, 135, 0], warm: [2, 104, 112, 40], cool: [0, 104, 100, -40], bw: [0, 108, 0, 0] };
+  const audioSettings = () => ({ gain: $("#stMute").checked ? 0 : (+$("#stVol").value || 100) / 100, mute: $("#stMute").checked });
+
   async function collect(info) {
-    await fonts(); const { w: W, h: H, dur: d } = info, L = [], ctaOn = $("#stCtaOn").checked && $("#stCtaText").value.trim();
+    await fonts(); const { w: W, h: H } = info, T = getTrim(info), d = T ? T.l : info.dur, off = T ? T.s : 0, L = [], ctaOn = $("#stCtaOn").checked && $("#stCtaText").value.trim();
     if ($("#stSubOn").checked) {
       const lines = $("#stSubText").value.split("\n").map(s => s.trim()).filter(Boolean).slice(0, 30);
       const o = { size: $("#stSubSize").value, color: $("#stSubColor").value, box: $("#stSubBox").value === "1" }, pos = $("#stSubPos").value;
-      const [t0, t1] = span(d), wts = lines.map(l => Math.max(8, l.length)), tot = wts.reduce((a, b) => a + b, 0) || 1; let t = t0;
+      const [t0, t1] = span(info.dur), wts = lines.map(l => Math.max(8, l.length)), tot = wts.reduce((a, b) => a + b, 0) || 1; let t = t0;
       lines.forEach((l, i) => {
         const c = subLayer(l, W, o), dl = (t1 - t0) * wts[i] / tot;
         const y = pos === "top" ? Math.round(H * .1) : pos === "middle" ? Math.round((H - c.height) / 2) : Math.round(H - c.height - H * (ctaOn ? .14 : .1));
-        L.push({ kind: "sub", canvas: c, x: 0, y, start: t + .03, end: Math.max(t + .3, t + dl - .03) }); t += dl;
+        const a0 = Math.max(0, t + .03 - off), b0 = Math.min(d, Math.max(t + .3, t + dl - .03) - off); if (b0 - a0 > .25) L.push({ kind: "sub", canvas: c, x: 0, y, start: a0, end: b0 }); t += dl;
       });
     }
     if (ctaOn) { const c = ctaLayer($("#stCtaText").value.trim(), W, H), [a, b] = win($("#stCtaWin").value, d); L.push({ kind: "cta", canvas: c, x: Math.round((W - c.width) / 2), y: Math.round(H - c.height - H * .035), start: a, end: b }); }
@@ -81,23 +96,28 @@ document.addEventListener("DOMContentLoaded", () => {
 
   /* ---- ffmpeg arguments ---- */
   function studioArgs(o) {
-    const { layers, dur, hasAudio, music } = o, ins = ["-i", "in.mp4"], fc = [];
-    layers.forEach((l, i) => ins.push("-i", `l${i}.png`));
+    const { layers, dur, music, trim, color } = o, gain = o.gain == null ? 1 : o.gain, hasAudio = o.hasAudio && !o.mute, ins = [], fc = [];
+    if (trim) ins.push("-ss", trim.s.toFixed(2), "-t", trim.l.toFixed(2));
+    ins.push("-i", "in.mp4"); layers.forEach((l, i) => ins.push("-i", `l${i}.png`));
     const mi = layers.length + 1; if (music) ins.push("-stream_loop", "-1", "-i", "m.bin");
-    let last = "0:v";
+    let last = "0:v"; if (color) { fc.push(`[0:v]${color}[vc]`); last = "vc"; }
     layers.forEach((l, i) => { const out = i === layers.length - 1 ? "vout" : `o${i}`; fc.push(`[${last}][${i + 1}:v]overlay=${Math.round(l.x)}:${Math.round(l.y)}:enable='between(t,${l.start.toFixed(2)},${l.end.toFixed(2)})'[${out}]`); last = out; });
+    let aLabel = null; if (hasAudio) { if (Math.abs(gain - 1) > .01) { fc.push(`[0:a]volume=${gain.toFixed(2)}[am]`); aLabel = "[am]"; } else aLabel = "[0:a]"; }
+    let aOut = null;
     if (music) {
       const base = `[${mi}:a]volume=${music.vol.toFixed(2)},afade=t=out:st=${Math.max(0, dur - 1.5).toFixed(2)}:d=1.5`;
-      if (hasAudio && music.duck && !music.simple) fc.push("[0:a]asplit=2[a0][sc]", `${base}[mus]`, "[mus][sc]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350[md]", "[a0][md]amix=inputs=2:duration=first:normalize=0[aout]");
-      else if (hasAudio) fc.push(`${base}[mus]`, music.simple ? "[0:a][mus]amix=inputs=2:duration=first,volume=2[aout]" : "[0:a][mus]amix=inputs=2:duration=first:normalize=0[aout]");
+      if (aLabel && music.duck && !music.simple) fc.push(`${aLabel}asplit=2[a0][sc]`, `${base}[mus]`, "[mus][sc]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350[md]", "[a0][md]amix=inputs=2:duration=first:normalize=0[aout]");
+      else if (aLabel) fc.push(`${base}[mus]`, music.simple ? `${aLabel}[mus]amix=inputs=2:duration=first,volume=2[aout]` : `${aLabel}[mus]amix=inputs=2:duration=first:normalize=0[aout]`);
       else fc.push(`${base},atrim=duration=${dur.toFixed(2)}[aout]`);
-    }
-    const maps = [...(layers.length ? ["-map", "[vout]"] : ["-map", "0:v:0"]), ...(music ? ["-map", "[aout]"] : hasAudio ? ["-map", "0:a:0"] : [])];
-    const v = layers.length ? ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p"] : ["-c:v", "copy"];
-    const a = music ? ["-c:a", "aac", "-b:a", "192k"] : hasAudio ? ["-c:a", "copy"] : [];
+      aOut = "[aout]";
+    } else if (aLabel === "[am]") aOut = "[am]";
+    const vLabel = layers.length ? "[vout]" : color ? "[vc]" : "0:v:0";
+    const maps = ["-map", vLabel, ...(aOut ? ["-map", aOut] : hasAudio ? ["-map", "0:a:0"] : [])];
+    const v = (layers.length || color || trim) ? ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "24", "-pix_fmt", "yuv420p"] : ["-c:v", "copy"];
+    const a = aOut ? ["-c:a", "aac", "-b:a", "192k"] : hasAudio ? ["-c:a", "copy"] : [];
     return ["-y", ...ins, ...(fc.length ? ["-filter_complex", fc.join(";")] : []), ...maps, ...v, ...a, "-t", (dur + 0.05).toFixed(2), "-movflags", "+faststart", "edit.mp4"];
   }
-  window.__studio = { studioArgs, collect, chunk, dlgLines };
+  window.__studio = { studioArgs, collect, chunk, dlgLines, getTrim, colorChain };
 
   /* ---- preview frame ---- */
   async function frameAt(t) {
@@ -106,15 +126,28 @@ document.addEventListener("DOMContentLoaded", () => {
     return vidEl;
   }
   let pvT; const previewSoon = () => { clearTimeout(pvT); pvT = setTimeout(drawPreview, 300); };
+  function syncSlider() {
+    if (!vinfo) return; const T = getTrim(vinfo), a = T ? T.s : 0, b = T ? T.e : vinfo.dur, sl = $("#stT");
+    sl.min = a.toFixed(1); sl.max = b.toFixed(1); if (+sl.value < a || +sl.value > b) sl.value = Math.min(b, a + 1).toFixed(1);
+  }
+  async function renderFrame(scale) {
+    const layers = await collect(vinfo), T = getTrim(vinfo), t = +$("#stT").value || 0, tl = t - (T ? T.s : 0), c = colorVals();
+    const cv = mk(vinfo.w * scale, vinfo.h * scale), x = cv.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, cv.width, cv.height);
+    try { x.filter = `brightness(${(1 + c.br).toFixed(2)}) contrast(${c.ct.toFixed(2)}) saturate(${c.sa.toFixed(2)})`; x.drawImage(await frameAt(t), 0, 0, cv.width, cv.height); x.filter = "none"; } catch (e) { x.filter = "none"; }
+    layers.filter(l => tl >= l.start && tl <= l.end).forEach(l => x.drawImage(l.canvas, l.x * scale, l.y * scale, l.canvas.width * scale, l.canvas.height * scale));
+    return cv;
+  }
   async function drawPreview() {
     if (!srcBlob || !vinfo) return;
+    try { syncSlider(); const cv = await renderFrame(Math.min(1, 360 / vinfo.w)), dst = $("#stFrame"); dst.width = cv.width; dst.height = cv.height; dst.getContext("2d").drawImage(cv, 0, 0); }
+    catch (e) { msg("تعذرت المعاينة: " + errText(e), true); }
+  }
+  async function saveCover() {
+    if (!srcBlob || !vinfo) return;
     try {
-      const layers = await collect(vinfo), t = +$("#stT").value || 0, cv = $("#stFrame"), s = Math.min(1, 360 / vinfo.w);
-      cv.width = Math.round(vinfo.w * s); cv.height = Math.round(vinfo.h * s); const x = cv.getContext("2d");
-      x.fillStyle = "#000"; x.fillRect(0, 0, cv.width, cv.height);
-      try { x.drawImage(await frameAt(t), 0, 0, cv.width, cv.height); } catch (e) { }
-      layers.filter(l => t >= l.start && t <= l.end).forEach(l => x.drawImage(l.canvas, l.x * s, l.y * s, l.canvas.width * s, l.canvas.height * s));
-    } catch (e) { msg("تعذرت المعاينة: " + errText(e), true); }
+      const cv = await renderFrame(1), b = await new Promise(ok => cv.toBlob(ok, "image/jpeg", .92)), a = document.createElement("a");
+      a.href = URL.createObjectURL(b); a.download = ((cur && cur.fn) || "ad") + "_cover.jpg"; a.click(); msg("تم حفظ صورة الغلاف."); setTimeout(() => msg(""), 2500);
+    } catch (e) { msg("تعذر حفظ الصورة: " + errText(e), true); }
   }
 
   /* ---- show / reset ---- */
@@ -124,29 +157,31 @@ document.addEventListener("DOMContentLoaded", () => {
     const [sz, dur] = await Promise.all([vidSize(blob), mediaDur(blob)]); vinfo = { w: sz.w || 720, h: sz.h || 1280, dur: dur || 10 };
     if (!$("#stSubText").value) $("#stSubText").value = autoText();
     if (!$("#stCtaText").value) $("#stCtaText").value = $("#offer").value || "";
-    $("#stT").max = vinfo.dur.toFixed(1); previewSoon();
+    $("#stTrimS").value = ""; $("#stTrimE").value = ""; $("#stTrimE").placeholder = vinfo.dur.toFixed(1); syncSlider(); previewSoon();
   };
   $("#stSubAuto").onclick = () => { $("#stSubText").value = autoText(); previewSoon(); };
   sec.addEventListener("input", e => { if (e.target.id !== "stMusFile" && e.target.id !== "stMusVol") previewSoon(); });
   sec.addEventListener("change", e => { if (e.target.id !== "stMusFile") previewSoon(); });
-  $("#stRefresh").onclick = drawPreview;
+  $("#stRefresh").onclick = drawPreview; $("#stCover").onclick = saveCover;
+  $("#stPreset").onchange = e => { const p = PRESETS[e.target.value]; if (p) { ["stBr", "stCt", "stSa", "stWm"].forEach((id, i) => { $("#" + id).value = p[i]; }); previewSoon(); } };
+  $("#stMute").addEventListener("change", () => { $("#stVol").disabled = $("#stMute").checked; });
 
   /* ---- apply ---- */
   async function apply() {
     if (!srcBlob || !vinfo) return msg("لا يوجد فيديو لتعديله بعد.", true);
-    const wantMusic = $("#stMusOn").checked && $("#stMusFile").files[0];
+    const wantMusic = $("#stMusOn").checked && $("#stMusFile").files[0], trim = getTrim(vinfo), color = colorChain(), au = audioSettings(), changedAudio = Math.abs(au.gain - 1) > .01;
     if ($("#stMusOn").checked && !wantMusic) return msg("اختر ملف الموسيقى أولاً.", true);
     $("#stApply").disabled = true; window.__ph = "تطبيق التعديلات"; msg("جاري تجهيز التعديلات…");
     try {
       const layers = await collect(vinfo);
-      if (!layers.length && !wantMusic) throw new Error("فعّل أداة واحدة على الأقل (ترجمة أو موسيقى أو شريط أو ملصق أو شعار).");
+      if (!layers.length && !wantMusic && !trim && !color && !changedAudio) throw new Error("فعّل أداة واحدة على الأقل (ترجمة أو موسيقى أو شريط أو ملصق أو شعار أو قص أو ألوان أو تغيير الصوت).");
       const f = await loadFF(); msg("جاري تطبيق التعديلات…");
       for (const n of ["in.mp4", "edit.mp4", "m.bin", ...Array.from({ length: 40 }, (_, i) => `l${i}.png`)]) await f.deleteFile(n).catch(() => { });
       await f.writeFile("in.mp4", new Uint8Array(await srcBlob.arrayBuffer()));
       for (let i = 0; i < layers.length; i++) { const b = await new Promise(ok => layers[i].canvas.toBlob(ok, "image/png")); await f.writeFile(`l${i}.png`, new Uint8Array(await b.arrayBuffer())); }
       if (wantMusic) await f.writeFile("m.bin", new Uint8Array(await $("#stMusFile").files[0].arrayBuffer()));
       const hasAudio = !!(await probeClip(f, "in.mp4")).a, vol = (+$("#stMusVol").value || 25) / 100;
-      const mk2 = (duck, simple) => ({ layers, dur: vinfo.dur, hasAudio, music: wantMusic ? { vol, duck, simple: !!simple } : null });
+      const outDur = trim ? trim.l : vinfo.dur, mk2 = (duck, simple) => ({ layers, dur: outDur, hasAudio, trim, color, gain: au.gain, mute: au.mute, music: wantMusic ? { vol, duck, simple: !!simple } : null });
       let code = await f.exec(studioArgs(mk2($("#stDuck").checked)));
       if (code !== 0 && wantMusic && $("#stDuck").checked) { msg("تعذر خفض الموسيقى أثناء الكلام، جاري المحاولة بدونه…"); code = await f.exec(studioArgs(mk2(false))); }
       if (code !== 0 && wantMusic) { msg("جاري المحاولة بطريقة دمج صوت أبسط…"); code = await f.exec(studioArgs(mk2(false, true))); }

@@ -90,6 +90,7 @@
     </div>
     <label>مدة ظهور كل بطاقة<select id="cardDur"><option value="2">2 ثانية</option><option value="3" selected>3 ثوانٍ</option><option value="4">4 ثوانٍ</option><option value="5">5 ثوانٍ</option></select></label>
   </div>
+  <label>الانتقال بين المقاطع<select id="trans"><option value="none">قطع مباشر (أسرع)</option><option value="fade">تلاشي ناعم (يُعيد الترميز)</option></select></label>
   <label>صوت الفيديو<select id="keepAudio"><option value="replace">استبدال بالتعليق المولد في التطبيق</option><option value="keep">الإبقاء على صوت مقاطع Flow (حوار)</option></select></label>
   <label>إنشاء نسخة معاينة بشريط مائل<select id="mkPrev"><option value="yes">نعم</option><option value="no">لا</option></select></label>
   <div class="row"><button id="btnMerge" class="main">ادمج الفيديو مع الصوت</button></div>
@@ -147,10 +148,26 @@
       <label>صورة الشعار<input type="file" id="stLogoFile" accept="image/*"></label>
     </div>
   </details>
+  <details class="tool"><summary>✂️ قص الفيديو</summary>
+    <div class="grid"><label>من الثانية<input type="number" step="0.1" min="0" id="stTrimS" placeholder="0"></label><label>إلى الثانية<input type="number" step="0.1" min="1" id="stTrimE"></label></div>
+    <p class="mut">اتركهما فارغين لعدم القص. تتحرك الترجمة والشريط مع القص تلقائياً.</p>
+  </details>
+  <details class="tool"><summary>🎨 الألوان والفلاتر</summary>
+    <label>قالب جاهز<select id="stPreset"><option value="">—</option><option value="normal">بدون تعديل</option><option value="vivid">حيوي</option><option value="warm">دافئ</option><option value="cool">بارد</option><option value="bw">أبيض وأسود</option></select></label>
+    <label>السطوع<input type="range" id="stBr" min="-25" max="25" value="0"></label>
+    <label>التباين<input type="range" id="stCt" min="70" max="140" value="100"></label>
+    <label>التشبع<input type="range" id="stSa" min="0" max="200" value="100"></label>
+    <label>الدفء (يسار بارد، يمين دافئ)<input type="range" id="stWm" min="-60" max="60" value="0"></label>
+    <p class="mut">المعاينة تقريبية، والنتيجة النهائية تُحسب عند التطبيق.</p>
+  </details>
+  <details class="tool"><summary>🔊 صوت الفيديو</summary>
+    <label>شدة صوت الفيديو (التعليق)<input type="range" id="stVol" min="0" max="200" value="100"></label>
+    <label class="chk"><input type="checkbox" id="stMute"> كتم صوت الفيديو (إبقاء الموسيقى فقط)</label>
+  </details>
   <div class="cbox"><b>معاينة إطار</b>
     <canvas id="stFrame" width="2" height="2"></canvas>
     <label>الزمن (ثانية)<input type="range" id="stT" min="0" max="10" step="0.1" value="1"></label>
-    <div class="row"><button type="button" id="stRefresh">تحديث المعاينة</button></div>
+    <div class="row"><button type="button" id="stRefresh">تحديث المعاينة</button><button type="button" id="stCover">🖼 حفظ هذا الإطار كصورة غلاف</button></div>
   </div>
   <label class="chk"><input type="checkbox" id="stPrev" checked> إنشاء معاينة بشريط مائل للنسخة المعدّلة</label>
   <div class="row"><button class="main" id="stApply">✨ تطبيق التعديلات</button></div>

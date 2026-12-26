@@ -1,4 +1,4 @@
-const VERSION = "2.5.0";
+const VERSION = "2.6.0";
 const API = "https://generativelanguage.googleapis.com/v1beta/";
 const $ = s => document.querySelector(s);
 const S = {
@@ -368,7 +368,9 @@ async function cardJpeg(blob, W, H) {
   const b = await new Promise(ok => c.toBlob(ok, "image/jpeg", .92)); return new Uint8Array(await b.arrayBuffer());
 }
 function buildMergeArgs(o) {
-  const { n, W, H, fps, keep, useA, introOn, outroOn, CD, af, cap } = o, ins = [], idx = {};
+  const { n, W, H, fps, keep, useA, introOn, outroOn, CD, af, cap, fades } = o, ins = [], idx = {}, TF = 0.3;
+  const fadeV = i => !fades ? "" : (i > 0 ? `,fade=t=in:st=0:d=${TF}` : "") + (i < n - 1 ? `,fade=t=out:st=${Math.max(0, fades[i] - TF).toFixed(2)}:d=${TF}` : "");
+  const fadeA = i => !fades ? "" : (i > 0 ? `,afade=t=in:st=0:d=${TF}` : "") + (i < n - 1 ? `,afade=t=out:st=${Math.max(0, fades[i] - TF).toFixed(2)}:d=${TF}` : "");
   for (let i = 0; i < n; i++) ins.push("-i", `c${i}.mp4`);
   let ci = n;
   if (introOn) { ins.push("-loop", "1", "-framerate", String(fps), "-t", String(CD), "-i", "i.jpg"); idx.i = ci++; }
@@ -376,11 +378,11 @@ function buildMergeArgs(o) {
   if (!keep) ins.push("-i", "a.wav");
   const norm = `scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${fps},format=yuv420p`, fd = Math.min(0.4, CD / 3).toFixed(2), parts = [], order = [];
   if (introOn) { parts.push(`[${idx.i}:v]${norm},fade=t=out:st=${(CD - fd).toFixed(2)}:d=${fd}[vi]`); order.push("i"); }
-  for (let i = 0; i < n; i++) { parts.push(`[${i}:v]${norm}[v${i}]`); order.push(i); }
+  for (let i = 0; i < n; i++) { parts.push(`[${i}:v]${norm}${fadeV(i)}[v${i}]`); order.push(i); }
   if (outroOn) { parts.push(`[${idx.o}:v]${norm},fade=t=in:st=0:d=${fd}[vo]`); order.push("o"); }
   const vn = k => (k === "i" ? "[vi]" : k === "o" ? "[vo]" : `[v${k}]`), an = k => `[a${k}]`;
   if (useA) {
-    for (let i = 0; i < n; i++) parts.push(`[${i}:a]aformat=sample_rates=44100:channel_layouts=stereo[a${i}]`);
+    for (let i = 0; i < n; i++) parts.push(`[${i}:a]aformat=sample_rates=44100:channel_layouts=stereo${fadeA(i)}[a${i}]`);
     order.forEach(k => { if (k === "i" || k === "o") parts.push(`anullsrc=r=44100:cl=stereo,atrim=duration=${CD},asetpts=PTS-STARTPTS[a${k}]`); });
     parts.push(order.map(k => vn(k) + an(k)).join("") + `concat=n=${order.length}:v=1:a=1[v][a]`);
   } else parts.push(order.map(vn).join("") + `concat=n=${order.length}:v=1:a=0[v]`);
@@ -421,17 +423,17 @@ async function merge() {
       voiceEff = ad / r; af = "atempo=" + r.toFixed(3) + ",apad"; note = " (تسريع الصوت ×" + r.toFixed(2) + ")";
       if (ad / r > vd) note += " الصوت ما زال أطول وسيُقص، اختصر النص.";
     }
-    const hasCards = !!(cardSlots.intro || cardSlots.outro), CD = +$("#cardDur").value || 3, introD = cardSlots.intro ? CD : 0, outroD = cardSlots.outro ? CD : 0;
+    const trans = $("#trans").value === "fade" && clips.length > 1, hasCards = !!(cardSlots.intro || cardSlots.outro), CD = +$("#cardDur").value || 3, introD = cardSlots.intro ? CD : 0, outroD = cardSlots.outro ? CD : 0;
     const cap = vd > 0.5 ? ["-t", (vd + introD + outroD + 0.1).toFixed(2)] : [];
     if (introD && !keep) af = af.replace("apad", "adelay=" + Math.round(introD * 1000) + ":all=1,apad");
     let code = 1;
-    if (uniform && !hasCards) {
+    if (uniform && !hasCards && !trans) {
       if (keep) code = await f.exec(["-y", "-f", "concat", "-safe", "0", "-i", "l.txt", "-c", "copy", ...cap, "-movflags", "+faststart", "out.mp4"]);
       else code = await f.exec(["-y", "-f", "concat", "-safe", "0", "-i", "l.txt", "-i", "a.wav", "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-af", af, "-c:a", "aac", "-b:a", "192k", "-shortest", ...cap, "-movflags", "+faststart", "out.mp4"]);
     }
     if (code !== 0) {
       if (!uniform) { msg("المقاطع مختلفة الخصائص، يتم توحيدها قبل الدمج (أبطأ قليلاً)…"); note += " (وُحّدت خصائص المقاطع)"; }
-      else if (hasCards) msg("جاري دمج البطاقات مع الفيديو…");
+      else if (hasCards || trans) msg("جاري دمج المقاطع مع التأثيرات…");
       const fs0 = await vidSize(clips[0]), sc = Math.min(1, 1280 / Math.max(fs0.w || 720, fs0.h || 1280));
       const W = Math.round((fs0.w || 720) * sc / 2) * 2, H = Math.round((fs0.h || 1280) * sc / 2) * 2;
       const fm = /(\d+(?:\.\d+)?) fps/.exec(probes[0].v), fps = Math.min(60, Math.max(24, fm ? Math.round(parseFloat(fm[1])) : 30));
@@ -439,8 +441,8 @@ async function merge() {
       if (keep && !useA) note += " (بعض المقاطع بلا صوت فدُمج الفيديو بدون صوت)";
       if (cardSlots.intro) await f.writeFile("i.jpg", await cardJpeg(cardSlots.intro, W, H));
       if (cardSlots.outro) await f.writeFile("o.jpg", await cardJpeg(cardSlots.outro, W, H));
-      code = await f.exec(buildMergeArgs({ n: clips.length, W, H, fps, keep, useA, introOn: !!introD, outroOn: !!outroD, CD, af, cap }));
-      if (hasCards) note += " (مع البطاقات)";
+      code = await f.exec(buildMergeArgs({ n: clips.length, W, H, fps, keep, useA, introOn: !!introD, outroOn: !!outroD, CD, af, cap, fades: trans ? cd : null }));
+      if (hasCards) note += " (مع البطاقات)"; if (trans) note += " (مع تلاشي ناعم)";
     }
     if (code !== 0) throw new Error("فشل الدمج، تأكد أن المقاطع بصيغة mp4.");
     const data = await f.readFile("out.mp4"), outBlob = new Blob([data], { type: "video/mp4" });
