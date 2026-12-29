@@ -1,4 +1,4 @@
-const VERSION = "2.6.0";
+const VERSION = "2.7.0";
 const API = "https://generativelanguage.googleapis.com/v1beta/";
 const $ = s => document.querySelector(s);
 const S = {
@@ -11,7 +11,7 @@ const LANGS = {
   mix: "Algerian Darija mixed with common French words, the way Algerians really speak, written in Arabic script (French words may stay in Latin letters)",
   fusha: "simple Modern Standard Arabic"
 };
-let shots = [], audioBlob = null, clips = [], ff = null, imgs = [], dlgMode = false;
+let shots = [], audioBlob = null, clips = [], ff = null, imgs = [], dlgMode = false, segPcm = [];
 
 function msg(t, err) { const s = $("#status"); s.textContent = t; s.className = err ? "err" : ""; s.hidden = !t; }
 const keys = n => (S.get(n, "") || "").split(/\s+/).filter(Boolean);
@@ -170,7 +170,7 @@ async function generate() {
     const j = await genText({ contents: [{ parts }], generationConfig: { responseMimeType: "application/json", temperature: .9 } });
     const txt = textOf(j).replace(/```json|```/g, "").trim();
     const d = JSON.parse(txt);
-    shots = d.shots; audioBlob = null; dlgMode = f.mode === "dialogue"; resetAudioUI();
+    shots = d.shots; audioBlob = null; segPcm = []; dlgMode = f.mode === "dialogue"; resetAudioUI();
     const thumbsArr = [], photosArr = [];
     for (const x of files) { thumbsArr.push(await imgB64(x, 240, .7)); photosArr.push(await imgB64(x, 800, .8)); }
     cur = { id: window.__draftId || Date.now().toString(36), created: Date.now(), name: f.name, caption: d.caption || "", thumbs: thumbsArr, photos: photosArr, images: d.images || [], voice: $("#voice").value, form: Object.fromEntries(FIELDS.map(k => [k, $("#" + k).value])) };
@@ -181,7 +181,7 @@ async function generate() {
 function renderShots(d, quiet) {
   $("#shots").innerHTML = shots.map((s, i) => `<div class="shot"><b>لقطة ${i + 1}</b>
     <label>برومبت Flow${dlgMode ? " (يتضمن الحوار في آخره، عدّله هنا)" : ""}<textarea class="en" rows="${dlgMode ? 9 : 5}" data-i="${i}" data-k="flow_prompt">${s.flow_prompt}</textarea></label>${refsHtml(s)}${s.shoot_yourself ? `<div class="shoot">🎥 يُنصح بتصويرها بنفسك بهاتفك لأنها تُظهر العيوب أو التجربة الفعلية</div>` : ""}
-    ${dlgMode ? "" : `<label>التعليق الصوتي<textarea rows="3" data-i="${i}" data-k="voiceover">${s.voiceover}</textarea></label>`}
+    ${dlgMode ? "" : `<label>التعليق الصوتي<textarea rows="3" data-i="${i}" data-k="voiceover">${s.voiceover}</textarea></label>${segPcm[i] ? `<div class="row"><button data-regen="${i}">🔄 إعادة توليد صوت هذه الجملة</button><button data-play="${i}">▶ استمع</button><span class="rh mut"></span></div>` : ""}`}
     <button data-copy="${i}">نسخ البرومبت</button></div>`).join("");
   $("#cap").textContent = d.caption ? "الوصف المقترح: " + d.caption : "";
   ["secRes", "secAud", "secMerge"].forEach(id => $("#" + id).hidden = false);
@@ -260,7 +260,7 @@ function wav(pcm, sr = 24000) {
   new Uint8Array(b, 44).set(pcm);
   return new Blob([b], { type: "audio/wav" });
 }
-async function tts(text) {
+async function ttsPcm(text) {
   const f = readForm(), voice = $("#voice").value;
   const style = `Read this Algerian advertisement in a ${f.tone} tone with a natural Algerian accent, at a brisk, lively advertising pace, with short pauses between sentences: `;
   const j = await callModels("kAudio", ttsModels(), {
@@ -269,17 +269,49 @@ async function tts(text) {
   });
   const pi = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts.find(p => p.inlineData);
   if (!pi) throw new Error("لم يُرجع Gemini صوتاً، أعد المحاولة.");
-  const d = pi.inlineData.data;
-  return wav(Uint8Array.from(atob(d), c => c.charCodeAt(0)));
+  return Uint8Array.from(atob(pi.inlineData.data), c => c.charCodeAt(0));
+}
+const tts = async text => wav(await ttsPcm(text));
+async function ttsRetry(text) {
+  for (let k = 0; ; k++) {
+    try { return await ttsPcm(text); }
+    catch (e) {
+      const att = e.attempts || [], wait = Math.max(0, ...att.filter(x => x.status === 429).map(x => retryMs({ message: x.text })));
+      if (k >= 2 || !att.length || !att.every(x => x.status === 429) || wait > 70000) throw e;
+      for (let s = Math.ceil(wait / 1000); s > 0; s--) { msg("حد الطلبات: انتظار " + s + " ثانية ثم إعادة المحاولة…"); await sleep(1000); }
+    }
+  }
+}
+const SR = 24000, SLOT = 10;
+function buildAudio(pcms, sync) {
+  const parts = pcms.map((p, i) => { const even = p.length - (p.length % 2), len = sync ? Math.max(SLOT * SR * 2, even) : (i === pcms.length - 1 ? even : even + Math.round(.3 * SR) * 2), b = new Uint8Array(len); b.set(p.subarray(0, even)); return b; });
+  const out = new Uint8Array(parts.reduce((s, b) => s + b.length, 0)); let o = 0; parts.forEach(b => { out.set(b, o); o += b.length; });
+  return wav(out);
+}
+async function commitAudio() {
+  const sync = $("#audSync").checked; audioBlob = buildAudio(segPcm, sync); showAudio();
+  if (cur) { cur.voice = $("#voice").value; cur.segs = segPcm.map(p => wav(p)); cur.audioInfo = { sync, lens: segPcm.map(p => p.length / (SR * 2)) }; }
+  await saveCur(); renderProjects(); renderShots({ caption: (cur && cur.caption) || "" }, true);
 }
 async function genAudio() {
   $("#btnAud").disabled = true; msg("جاري توليد الصوت…");
   try {
-    audioBlob = await tts(shots.map(s => s.voiceover).join("\n"));
-    showAudio(); cur && (cur.voice = $("#voice").value); await saveCur(); renderProjects();
+    if ($("#audMode").value === "shots") {
+      const pcms = [];
+      for (let i = 0; i < shots.length; i++) { msg("جاري توليد الجملة " + (i + 1) + " من " + shots.length + "…"); pcms.push(await ttsRetry(shots[i].voiceover || " ")); }
+      segPcm = pcms; await commitAudio();
+    } else {
+      segPcm = []; audioBlob = await tts(shots.map(s => s.voiceover).join("\n")); showAudio();
+      if (cur) { cur.voice = $("#voice").value; cur.segs = null; cur.audioInfo = null; } await saveCur(); renderProjects(); renderShots({ caption: (cur && cur.caption) || "" }, true);
+    }
     msg("");
-  } catch (e) { msg("تعذر توليد الصوت: " + e.message, true); }
+  } catch (e) { msg("تعذر توليد الصوت: " + errText(e), true); }
   $("#btnAud").disabled = false;
+}
+async function regenShot(i) {
+  msg("جاري إعادة توليد صوت الجملة " + (i + 1) + "…");
+  try { segPcm[i] = await ttsRetry(shots[i].voiceover || " "); await commitAudio(); msg("تم تحديث صوت الجملة " + (i + 1) + " وإعادة تركيب الصوت."); setTimeout(() => msg(""), 3000); }
+  catch (e) { msg("تعذر التوليد: " + errText(e), true); }
 }
 async function preview() {
   msg("تجربة الصوت…");
@@ -359,6 +391,10 @@ async function makePreview(f, blob, inName = "out.mp4") {
   await f.deleteFile("prev.mp4").catch(() => { }); await f.deleteFile("wm.png").catch(() => { });
   return new Blob([d], { type: "video/mp4" });
 }
+function shotTimes(ai, r, off) {
+  if (!ai || !Array.isArray(ai.lens)) return null; let t = 0;
+  return ai.lens.map(L => { const st = t; t += ai.sync ? Math.max(SLOT, L) : L + 0.3; return { start: off + st / r, end: off + (st + L) / r }; });
+}
 const cardSlots = { intro: null, outro: null };
 async function cardJpeg(blob, W, H) {
   const bm = await createImageBitmap(blob), c = document.createElement("canvas"); c.width = W; c.height = H;
@@ -418,8 +454,8 @@ async function merge() {
     const uniform = uniformClips(probes, keep);
     const cd = await Promise.all(clips.map(mediaDur)), vd = cd.reduce((s, x) => s + x, 0), ad = keep ? 0 : await mediaDur(audioBlob);
     let af = "apad", note = "", voiceEff = ad;
-    if (!keep && vd > 1 && ad > vd - 0.2) {
-      const r = Math.min(1.25, ad / (vd - 0.3));
+    if (!keep && vd > 1 && ad > vd + 0.3) {
+      const r = Math.min(1.25, ad / vd);
       voiceEff = ad / r; af = "atempo=" + r.toFixed(3) + ",apad"; note = " (تسريع الصوت ×" + r.toFixed(2) + ")";
       if (ad / r > vd) note += " الصوت ما زال أطول وسيُقص، اختصر النص.";
     }
@@ -448,7 +484,7 @@ async function merge() {
     const data = await f.readFile("out.mp4"), outBlob = new Blob([data], { type: "video/mp4" });
     const fn = (cur && cur.name ? cur.name : "ad").replace(/[^\w\u0600-\u06FF]+/g, "_");
     setOut("out", outBlob, fn + "_original.mp4");
-    if (cur) { cur.out = outBlob; cur.prev = null; cur.edit = null; cur.ep = null; cur.fn = fn; cur.meta = { introD, outroD, voice: keep ? 0 : voiceEff, clipDurs: cd }; await saveCur(); renderProjects(); }
+    if (cur) { cur.out = outBlob; cur.prev = null; cur.edit = null; cur.ep = null; cur.fn = fn; cur.meta = { introD, outroD, voice: keep ? 0 : voiceEff, clipDurs: cd, shots: keep ? null : shotTimes(cur.audioInfo, ad && voiceEff ? ad / voiceEff : 1, introD) }; await saveCur(); renderProjects(); }
     for (let i = 0; i < clips.length; i++) await f.deleteFile(`c${i}.mp4`).catch(() => { });
     msg("تم الدمج." + note);
     if ($("#mkPrev").value === "yes") {
@@ -467,7 +503,7 @@ const FIELDS = ["name", "desc", "aud", "offer", "type", "lang", "tone", "style",
 const LN = { darija: "دارجة", mix: "دارجة + فرنسية", fusha: "فصحى" };
 const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 const DB = {
-  open() { return this.p || (this.p = new Promise((ok, no) => { const r = indexedDB.open("bup", 2), to = setTimeout(() => { this.p = null; no(new Error("التخزين مشغول: أغلق نوافذ وتبويبات التطبيق الأخرى ثم أعد التحميل")); }, 5000); r.onupgradeneeded = () => { const d = r.result; ["p", "w"].forEach(n => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: "id" }); }); }; r.onblocked = () => msg("أغلق نوافذ وتبويبات التطبيق الأخرى ليكتمل التحديث، ثم أعد التحميل.", true);
+  open() { return this.p || (this.p = new Promise((ok, no) => { const r = indexedDB.open("bup", 3), to = setTimeout(() => { this.p = null; no(new Error("التخزين مشغول: أغلق نوافذ وتبويبات التطبيق الأخرى ثم أعد التحميل")); }, 5000); r.onupgradeneeded = () => { const d = r.result; ["p", "w", "t"].forEach(n => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: "id" }); }); }; r.onblocked = () => msg("أغلق نوافذ وتبويبات التطبيق الأخرى ليكتمل التحديث، ثم أعد التحميل.", true);
     r.onsuccess = () => { clearTimeout(to); r.result.onversionchange = () => { r.result.close(); this.p = null; }; ok(r.result); };
     r.onerror = () => { clearTimeout(to); this.p = null; no(r.error); }; })); },
   async tx(m, f, st = "p") { const d = await this.open(); return new Promise((ok, no) => { const t = d.transaction(st, m), q = f(t.objectStore(st)); t.oncomplete = () => ok(q && q.result); t.onerror = () => no(t.error); }); },
@@ -521,13 +557,14 @@ async function openAds() { $("#viewLp").hidden = true; $("#viewMain").hidden = t
 async function openProject(id, quiet = false) {
   const p = await DB.get(id); if (!p) return;
   cur = p; shots = p.shots; audioBlob = p.audio || null; dlgMode = p.form.mode === "dialogue";
+  segPcm = []; if (Array.isArray(p.segs)) for (const sb of p.segs) segPcm.push(new Uint8Array(await sb.arrayBuffer()).subarray(44));
   if (!quiet) { FIELDS.forEach(k => { if (p.form[k] !== undefined) $("#" + k).value = p.form[k]; }); if (p.voice) $("#voice").value = p.voice; toggleUsed(); saveDraft(); S.set("curId", id); }
   imgs = []; resetAudioUI(); renderGallery((p.thumbs || []).map(t => "data:image/jpeg;base64," + t), p.images); renderShots({ caption: p.caption }, quiet); if (audioBlob) showAudio();
   resetOut(); const fn0 = p.fn || "ad"; if (p.out) setOut("out", p.out, fn0 + "_original.mp4"); if (p.prev) setOut("prev", p.prev, fn0 + "_preview.mp4"); if (p.edit) setOut("edit", p.edit, fn0 + "_edited.mp4"); if (p.ep) setOut("ep", p.ep, fn0 + "_edited_preview.mp4");
   renderProjects();
 }
 function newProject() {
-  cur = null; shots = []; audioBlob = null; resetAudioUI();
+  cur = null; shots = []; audioBlob = null; segPcm = []; resetAudioUI();
   FIELDS.forEach(k => { const e = $("#" + k); if (e.tagName === "SELECT") { const i = [...e.options].findIndex(o => o.defaultSelected); e.selectedIndex = i >= 0 ? i : 0; } else e.value = ""; });
   S.set("curId", ""); S.set("draft", null); toggleUsed();
   $("#img").value = ""; imgs = []; renderGallery([]); ["secRes", "secAud", "secMerge"].forEach(id => $("#" + id).hidden = true);
@@ -574,8 +611,12 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#btnTest").onclick = testKeys;
   $("#btnModels").onclick = async () => { S.set("kText", $("#kText").value); S.set("kAudio", $("#kAudio").value); try { await loadModels(); } catch (e) { msg(e.message, true); } };
   $("#btnGen").onclick = generate; $("#btnPrev").onclick = preview; $("#btnAud").onclick = genAudio; $("#btnMerge").onclick = merge;
-  $("#shots").addEventListener("input", e => { const t = e.target; if (t.dataset.i) { shots[t.dataset.i][t.dataset.k] = t.value; saveSoon(); } });
-  $("#shots").addEventListener("click", e => { const i = e.target.dataset.copy; if (i != null) { navigator.clipboard.writeText(shots[i].flow_prompt); msg("تم النسخ."); setTimeout(() => msg(""), 1200); } });
+  $("#shots").addEventListener("input", e => { const t = e.target; if (t.dataset.i) { shots[t.dataset.i][t.dataset.k] = t.value; saveSoon(); if (t.dataset.k === "voiceover") { const rh = t.closest(".shot").querySelector(".rh"); if (rh) rh.textContent = "⚠ تغيّر النص، أعد توليد الصوت"; } } });
+  $("#shots").addEventListener("click", e => {
+    const dd = e.target.dataset;
+    if (dd.regen != null) return regenShot(+dd.regen);
+    if (dd.play != null) { const pa = new Audio(URL.createObjectURL(wav(segPcm[+dd.play]))); return pa.play(); }
+    const i = e.target.dataset.copy; if (i != null) { navigator.clipboard.writeText(shots[i].flow_prompt); msg("تم النسخ."); setTimeout(() => msg(""), 1200); } });
   $("#btnCopyAll").onclick = () => { navigator.clipboard.writeText(shots.map((s, i) => `لقطة ${i + 1}${s.shoot_yourself ? " [صوّرها بنفسك]" : ""}${s.refs && s.refs.length ? " (صور مرجعية: " + s.refs.map(r => "#" + r).join(" ") + ")" : ""}:\n${s.flow_prompt}`).join("\n\n")); msg("تم نسخ الكل."); setTimeout(() => msg(""), 1200); };
   $("#clips").onchange = e => {
     const add = [...e.target.files].sort((x, y) => x.name.localeCompare(y.name, undefined, { numeric: true })); e.target.value = "";

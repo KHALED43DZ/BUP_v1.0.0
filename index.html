@@ -73,6 +73,8 @@
 
 <section id="secAud" hidden>
   <h2>3. التعليق الصوتي</h2>
+  <label>طريقة التوليد<select id="audMode"><option value="shots" selected>لكل جملة (يمكن إعادة جملة واحدة وتعديلها)</option><option value="whole">متصل بطلب واحد (أسرع)</option></select></label>
+  <label class="chk"><input type="checkbox" id="audSync" checked> اجعل كل جملة تبدأ مع لقطتها (10 ثوانٍ لكل لقطة)</label>
   <div class="row"><button id="btnAud" class="main">ولّد الصوت</button></div>
   <audio id="aud-el" controls hidden></audio>
   <a id="aud-dl" class="btn" hidden download="voice.wav">تحميل الصوت</a>
@@ -111,6 +113,12 @@
 <section id="secStudio" hidden>
   <h2>5. استوديو التعديل</h2>
   <p class="mut">أضف ترجمة وموسيقى وشريط دعوة وملصق سعر وشعاراً، ثم اضغط «تطبيق». تُنفَّذ كلها في عملية واحدة على النسخة الأصلية وتُحفظ كنسخة جديدة دون استبدال الأصل.</p>
+  <div class="cbox"><b>📁 قوالب التعديل</b>
+    <label>القالب<select id="tplSel"><option value="">— اختر قالباً —</option></select></label>
+    <div class="row"><button type="button" id="tplApply">تطبيق</button><button type="button" id="tplRun" class="main">⚡ تطبيق وتنفيذ</button><button type="button" id="tplStar">⭐ افتراضي</button><button type="button" id="tplDel">حذف</button></div>
+    <div class="row"><button type="button" id="tplSave">💾 حفظ الإعدادات الحالية كقالب</button></div>
+    <p id="tplNote" class="mut"></p>
+  </div>
   <details class="tool" open><summary>💬 ترجمة على الفيديو</summary>
     <label class="chk"><input type="checkbox" id="stSubOn"> تفعيل الترجمة</label>
     <label>نص الترجمة (سطر لكل ظهور، ويتوزع على زمن الكلام)<textarea id="stSubText" rows="6"></textarea></label>

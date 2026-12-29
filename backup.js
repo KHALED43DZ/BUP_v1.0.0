@@ -14,7 +14,7 @@ document.addEventListener("DOMContentLoaded", () => {
     return out;
   }
   async function makeBackup(withVideos) {
-    const files = [], meta = { v: 1, app: "BUP", date: Date.now(), projects: [], portfolio: [], biz: S.get("biz", null), wzPrefs: S.get("wzPrefs", null) };
+    const files = [], meta = { v: 1, app: "BUP", date: Date.now(), projects: [], portfolio: [], templates: [], biz: S.get("biz", null), wzPrefs: S.get("wzPrefs", null) };
     const put = async (name, blob) => { files.push({ name, data: new Uint8Array(await blob.arrayBuffer()) }); return name; };
     for (const p of (await DB.all()) || []) {
       const c = { ...p }; delete c.audio; delete c.out; delete c.prev; delete c.edit; delete c.ep;
@@ -27,6 +27,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     for (const w of (await DB.tx("readonly", s => s.getAll(), "w")) || []) {
       if (!isBlob(w.blob)) continue; const c = { ...w }; delete c.blob; c.blobFile = await put("files/w-" + w.id + ".mp4", w.blob); meta.portfolio.push(c);
+    }
+    for (const t of (await DB.tx("readonly", x => x.getAll(), "t")) || []) {
+      const c = { ...t }; delete c.music; delete c.logo;
+      if (isBlob(t.music)) c.musicFile = await put("files/t-" + t.id + "-music.bin", t.music);
+      if (isBlob(t.logo)) c.logoFile = await put("files/t-" + t.id + "-logo.bin", t.logo);
+      meta.templates.push(c);
     }
     files.unshift({ name: "backup.json", data: enc.encode(JSON.stringify(meta)) });
     return window.__zipStore(files);
@@ -42,9 +48,15 @@ document.addEventListener("DOMContentLoaded", () => {
       await DB.put(p); np++;
     }
     for (const c of meta.portfolio || []) { const w = { ...c }; delete w.blobFile; const b = blob(c.blobFile, "video/mp4"); if (!b) continue; w.blob = b; await DB.tx("readwrite", s => s.put(w), "w"); nw++; }
+    let nt = 0;
+    for (const c of meta.templates || []) {
+      const t = { ...c }; delete t.musicFile; delete t.logoFile;
+      const mb = blob(c.musicFile, c.musicType || "audio/mpeg"), lb = blob(c.logoFile, c.logoType || "image/png"); t.music = mb || null; t.logo = lb || null;
+      await DB.tx("readwrite", x => x.put(t), "t"); nt++;
+    }
     let reload = false;
     if (meta.biz && confirm("هل تريد استعادة بيانات صفحتك التجارية (الملف التجاري والباقات)؟ ستحل محل الحالية.")) { S.set("biz", meta.biz); reload = true; }
-    return { np, nw, reload };
+    return { np, nw, nt, reload };
   }
   async function info() {
     let t = "";
@@ -71,7 +83,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
     msg("جاري الاستيراد…");
     try {
-      const r = await importBackup(f); msg("تم استيراد " + r.np + " إعلان و" + r.nw + " عمل من المعرض."); await renderProjects();
+      const r = await importBackup(f); msg("تم استيراد " + r.np + " إعلان و" + r.nw + " عمل من المعرض و" + r.nt + " قالب تعديل."); await renderProjects();
       if (r.reload) setTimeout(() => location.reload(), 800); else setTimeout(() => msg(""), 3500);
     } catch (err) { msg("تعذر الاستيراد: " + errText(err), true); }
   };

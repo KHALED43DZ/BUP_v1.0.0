@@ -22,7 +22,8 @@ document.addEventListener("DOMContentLoaded", () => {
     return out;
   }
   const dlgLines = p => { const s = String(p || ""), i = s.search(/Dialogue\s*\(/i); return i < 0 ? [] : [...s.slice(i).matchAll(/:\s*"([^"]+)"/g)].map(m => m[1].trim()); };
-  const autoText = () => chunk((dlgMode ? shots.flatMap(s => dlgLines(s.flow_prompt)) : shots.map(s => s.voiceover || "")).join("\n")).join("\n");
+  const autoGroups = () => shots.map(s => chunk(dlgMode ? dlgLines(s.flow_prompt).join("\n") : (s.voiceover || "")));
+  const autoText = () => autoGroups().flat().join("\n");
   const span = d => { const m = (cur && cur.meta) || {}, i0 = m.introD || 0, o0 = m.outroD || 0; let t0 = i0, t1 = m.voice ? i0 + m.voice : d - o0; if (!(t1 > t0 + 1)) { t0 = 0; t1 = d; } return [t0, Math.min(t1, d)]; };
 
   /* ---- layers (canvases) ---- */
@@ -71,14 +72,15 @@ document.addEventListener("DOMContentLoaded", () => {
   async function collect(info) {
     await fonts(); const { w: W, h: H } = info, T = getTrim(info), d = T ? T.l : info.dur, off = T ? T.s : 0, L = [], ctaOn = $("#stCtaOn").checked && $("#stCtaText").value.trim();
     if ($("#stSubOn").checked) {
-      const lines = $("#stSubText").value.split("\n").map(s => s.trim()).filter(Boolean).slice(0, 30);
-      const o = { size: $("#stSubSize").value, color: $("#stSubColor").value, box: $("#stSubBox").value === "1" }, pos = $("#stSubPos").value;
-      const [t0, t1] = span(info.dur), wts = lines.map(l => Math.max(8, l.length)), tot = wts.reduce((a, b) => a + b, 0) || 1; let t = t0;
-      lines.forEach((l, i) => {
-        const c = subLayer(l, W, o), dl = (t1 - t0) * wts[i] / tot;
-        const y = pos === "top" ? Math.round(H * .1) : pos === "middle" ? Math.round((H - c.height) / 2) : Math.round(H - c.height - H * (ctaOn ? .14 : .1));
-        const a0 = Math.max(0, t + .03 - off), b0 = Math.min(d, Math.max(t + .3, t + dl - .03) - off); if (b0 - a0 > .25) L.push({ kind: "sub", canvas: c, x: 0, y, start: a0, end: b0 }); t += dl;
-      });
+      const all = $("#stSubText").value.split("\n").map(x => x.trim()).filter(Boolean), lines = all.slice(0, 30);
+      const o = { size: $("#stSubSize").value, color: $("#stSubColor").value, box: $("#stSubBox").value === "1" }, pos = $("#stSubPos").value, m = (cur && cur.meta) || {}, grp = autoGroups();
+      const same = m.shots && m.shots.length === grp.length && all.join("\n") === grp.flat().join("\n");
+      const add = (l, st, dl) => {
+        const c = subLayer(l, W, o), y = pos === "top" ? Math.round(H * .1) : pos === "middle" ? Math.round((H - c.height) / 2) : Math.round(H - c.height - H * (ctaOn ? .14 : .1));
+        const a0 = Math.max(0, st + .03 - off), b0 = Math.min(d, Math.max(st + .3, st + dl - .03) - off); if (b0 - a0 > .25) L.push({ kind: "sub", canvas: c, x: 0, y, start: a0, end: b0 });
+      };
+      if (same) grp.forEach((g, gi) => { const w = m.shots[gi], ws = g.map(l => Math.max(8, l.length)), tt = ws.reduce((p, q) => p + q, 0) || 1; let t = w.start; g.forEach((l, k) => { const dl = (w.end - w.start) * ws[k] / tt; add(l, t, dl); t += dl; }); });
+      else { const [t0, t1] = span(info.dur), wts = lines.map(l => Math.max(8, l.length)), tot = wts.reduce((p, q) => p + q, 0) || 1; let t = t0; lines.forEach((l, k) => { const dl = (t1 - t0) * wts[k] / tot; add(l, t, dl); t += dl; }); }
     }
     if (ctaOn) { const c = ctaLayer($("#stCtaText").value.trim(), W, H), [a, b] = win($("#stCtaWin").value, d); L.push({ kind: "cta", canvas: c, x: Math.round((W - c.width) / 2), y: Math.round(H - c.height - H * .035), start: a, end: b }); }
     let logo = null;
@@ -157,6 +159,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const [sz, dur] = await Promise.all([vidSize(blob), mediaDur(blob)]); vinfo = { w: sz.w || 720, h: sz.h || 1280, dur: dur || 10 };
     if (!$("#stSubText").value) $("#stSubText").value = autoText();
     if (!$("#stCtaText").value) $("#stCtaText").value = $("#offer").value || "";
+    await loadTpl(); { const dt = S.get("defTpl", ""); if (dt && tplCache[dt]) { applyTpl(tplCache[dt]); tplNote("طُبّق القالب الافتراضي «" + tplCache[dt].name + "»."); } }
     $("#stTrimS").value = ""; $("#stTrimE").value = ""; $("#stTrimE").placeholder = vinfo.dur.toFixed(1); syncSlider(); previewSoon();
   };
   $("#stSubAuto").onclick = () => { $("#stSubText").value = autoText(); previewSoon(); };
@@ -165,6 +168,43 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#stRefresh").onclick = drawPreview; $("#stCover").onclick = saveCover;
   $("#stPreset").onchange = e => { const p = PRESETS[e.target.value]; if (p) { ["stBr", "stCt", "stSa", "stWm"].forEach((id, i) => { $("#" + id).value = p[i]; }); previewSoon(); } };
   $("#stMute").addEventListener("change", () => { $("#stVol").disabled = $("#stMute").checked; });
+
+  /* ---- templates ---- */
+  const TPL_IDS = ["stSubOn", "stSubColor", "stSubSize", "stSubPos", "stSubBox", "stMusOn", "stMusVol", "stDuck", "stCtaOn", "stCtaWin", "stPriceOn", "stPriceCorner", "stPriceWin", "stLogoOn", "stLogoSrc", "stLogoCorner", "stLogoSize", "stPreset", "stBr", "stCt", "stSa", "stWm", "stVol", "stMute", "stPrev"];
+  const TP = { all: () => DB.tx("readonly", x => x.getAll(), "t"), put: t => DB.tx("readwrite", x => x.put(t), "t"), del: id => DB.tx("readwrite", x => x.delete(id), "t") };
+  let tplCache = {};
+  const tplNote = (t, err) => { const n = $("#tplNote"); n.textContent = t || ""; n.style.color = err ? "var(--r)" : ""; };
+  async function loadTpl() {
+    let list = []; try { list = (await TP.all()) || []; } catch (e) { tplNote("تعذر قراءة القوالب: " + errText(e), true); }
+    list.sort((p, q) => q.created - p.created); tplCache = Object.fromEntries(list.map(t => [t.id, t]));
+    const def = S.get("defTpl", ""), keep = $("#tplSel").value;
+    $("#tplSel").innerHTML = '<option value="">— اختر قالباً —</option>' + list.map(t => `<option value="${esc(t.id)}">${t.id === def ? "⭐ " : ""}${esc(t.name)}</option>`).join("");
+    if (tplCache[keep]) $("#tplSel").value = keep;
+  }
+  const setFile = (inp, blob, name, type) => { try { const dt = new DataTransfer(); dt.items.add(new File([blob], name || "file", { type: type || blob.type })); inp.files = dt.files; } catch (e) { } };
+  function applyTpl(t) {
+    TPL_IDS.forEach(id => { const el = $("#" + id); if (!el || !(id in t.vals)) return; if (el.type === "checkbox") el.checked = !!t.vals[id]; else el.value = t.vals[id]; });
+    if (t.ctaText != null) $("#stCtaText").value = t.ctaText;
+    if (t.music) setFile($("#stMusFile"), t.music, t.musicName, t.musicType);
+    if (t.logo) setFile($("#stLogoFile"), t.logo, t.logoName, t.logoType);
+    $("#stVol").disabled = $("#stMute").checked; previewSoon();
+  }
+  async function saveTpl() {
+    const name = (prompt("اسم القالب:", "") || "").trim(); if (!name) return;
+    const withCta = confirm("هل تريد حفظ نص شريط الدعوة (مثل رقم الهاتف) داخل القالب؟\nموافق: يُحفظ ويُطبَّق مع القالب\nإلغاء: لا يُحفظ (يبقى نص كل إعلان)");
+    const vals = {}; TPL_IDS.forEach(id => { const el = $("#" + id); vals[id] = el.type === "checkbox" ? el.checked : el.value; });
+    const ex = Object.values(tplCache).find(t => t.name === name), mf = $("#stMusFile").files[0], lf = $("#stLogoFile").files[0];
+    const t = { id: ex ? ex.id : Date.now().toString(36), name, created: ex ? ex.created : Date.now(), vals, ctaText: withCta ? $("#stCtaText").value : null, music: mf || null, musicName: mf ? mf.name : "", musicType: mf ? mf.type : "", logo: lf || null, logoName: lf ? lf.name : "", logoType: lf ? lf.type : "" };
+    try { await TP.put(t); await loadTpl(); $("#tplSel").value = t.id; tplNote("تم حفظ القالب «" + name + "»" + (mf ? " مع ملف الموسيقى" : "") + "."); }
+    catch (e) { tplNote("تعذر حفظ القالب: " + errText(e), true); }
+  }
+  const pickTpl = () => { const t = tplCache[$("#tplSel").value]; if (!t) tplNote("اختر قالباً أولاً.", true); return t; };
+  $("#tplSave").onclick = saveTpl;
+  $("#tplApply").onclick = () => { const t = pickTpl(); if (t) { applyTpl(t); tplNote("تم تطبيق القالب «" + t.name + "»."); } };
+  $("#tplRun").onclick = () => { const t = pickTpl(); if (t) { applyTpl(t); tplNote("تم تطبيق القالب «" + t.name + "»، جاري التنفيذ…"); $("#stApply").click(); } };
+  $("#tplStar").onclick = async () => { const t = pickTpl(); if (!t) return; if (S.get("defTpl", "") === t.id) { S.set("defTpl", ""); tplNote("أُلغي القالب الافتراضي."); } else { S.set("defTpl", t.id); tplNote("«" + t.name + "» هو القالب الافتراضي، يُطبَّق تلقائياً عند فتح الاستوديو."); } await loadTpl(); };
+  $("#tplDel").onclick = async () => { const t = pickTpl(); if (!t || !confirm("حذف القالب «" + t.name + "»؟")) return; await TP.del(t.id); if (S.get("defTpl", "") === t.id) S.set("defTpl", ""); await loadTpl(); tplNote("تم حذف القالب."); };
+  loadTpl();
 
   /* ---- apply ---- */
   async function apply() {
