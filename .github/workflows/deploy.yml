@@ -1,0 +1,43 @@
+name: Deploy BUP zip
+
+on:
+  push:
+    paths: ['BUP_v*.zip', '.github/workflows/deploy.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Unzip newest version
+        run: |
+          zip=$(for f in BUP_v*.zip; do
+                  [ -e "$f" ] || continue
+                  v=${f#BUP_v}; v=${v%.zip}
+                  printf '%s\t%s\n' "${v//_/.}" "$f"
+                done | sort -V | tail -n 1 | cut -f2)
+          if [ -z "$zip" ]; then echo "::error::No BUP_v*.zip found"; exit 1; fi
+          echo "Publishing $zip"
+          unzip -q "$zip" -d _site
+          test -f _site/index.html || { echo "::error::index.html is not at the zip root"; exit 1; }
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: publish
+        uses: actions/deploy-pages@v5
